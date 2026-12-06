@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertNoSecrets, assertProvisioningNotTracked, readCommandAcl, readConfiguration, selectSourceFiles, validateCommandAcl, validateConfiguration, validateGenericPackaging,
+import { assertNoMojibake, assertNoSecrets, assertProvisioningNotTracked, readCommandAcl, readConfiguration, selectSourceFiles, validateCommandAcl, validateConfiguration, validateGenericPackaging,
   validateInstallerPathBudget, validateRuntime, readUpdateChannel, validateUpdateChannel } from './release-policy.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,7 +19,11 @@ try {
   const sources = await selectSourceFiles(root);
   for (const file of sources) {
     const bytes = await readFile(path.join(root, file));
-    if (!bytes.includes(0)) assertNoSecrets(file, bytes.toString('utf8'));
+    if (!bytes.includes(0)) {
+      const text = bytes.toString('utf8');
+      assertNoSecrets(file, text);
+      assertNoMojibake(file, text);
+    }
   }
   result.sources = { count: sources.length, privacyScanPassed: true, scope: 'Whitelisted production inputs; excludes standalone test fixtures' };
   const reportIndex = process.argv.indexOf('--report');

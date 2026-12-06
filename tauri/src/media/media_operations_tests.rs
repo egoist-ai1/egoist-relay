@@ -430,13 +430,13 @@ fn deferred_journal_debounces_and_flushes_final_state() {
   queue_journal_write(&directory, &[fixture_operation(MediaOperationStage::Queued)]).unwrap();
   let last = fixture_operation(MediaOperationStage::Completed);
   queue_journal_write(&directory, &[last.clone()]).unwrap();
-  // Р вЂќР С• Р Т‘Р ВµР В±Р В°РЎС“Р Р…РЎРѓР В° Р Р…Р В° Р Т‘Р С‘РЎРѓР С”Р Вµ Р ВµРЎвЂ°РЎвЂ Р Р…Р С‘РЎвЂЎР ВµР С–Р С• Р Р…Р ВµРЎвЂљ.
+  // До дебаунса на диске ещё ничего нет.
   assert!(!directory.join(JOURNAL_NAME).exists());
   flush_journal();
   let loaded = load_journal(&directory, validate_operation).unwrap();
   assert_eq!(loaded.len(), 1);
   assert_eq!(loaded[0].stage, MediaOperationStage::Completed);
-  // Р В¤Р С•Р Р…Р С•Р Р†РЎвЂ№Р в„– Р С—Р С•РЎвЂљР С•Р С” Р С—Р С•РЎРѓР В»Р Вµ flush Р Р…Р С‘РЎвЂЎР ВµР С–Р С• Р Р…Р Вµ Р С—Р ВµРЎР‚Р ВµР В·Р В°Р С—Р С‘РЎРѓРЎвЂ№Р Р†Р В°Р ВµРЎвЂљ РЎРѓРЎвЂљР В°РЎР‚РЎвЂ№Р С РЎРѓР Р…Р С‘Р СР С”Р С•Р С.
+  // Фоновый поток после flush ничего не перезаписывает старым снимком.
   std::thread::sleep(JOURNAL_DEBOUNCE * 3);
   assert_eq!(
     load_journal(&directory, validate_operation).unwrap()[0].stage,
@@ -453,7 +453,7 @@ fn terminal_stage_is_written_through_without_flush() {
   let directory = registry.directory.clone();
   let completed = fixture_operation(MediaOperationStage::Completed);
   registry.commit(vec![completed.clone()], NOW).unwrap();
-  // Р В¤Р В°Р в„–Р В» РЎС“Р В¶Р Вµ РЎРѓР С•Р Т‘Р ВµРЎР‚Р В¶Р С‘РЎвЂљ РЎвЂљР ВµРЎР‚Р СР С‘Р Р…Р В°Р В»РЎРЉР Р…Р С•Р Вµ РЎРѓР С•РЎРѓРЎвЂљР С•РЎРЏР Р…Р С‘Р Вµ, flush_journal Р Р…Р Вµ Р Р†РЎвЂ№Р В·РЎвЂ№Р Р†Р В°Р В»РЎРѓРЎРЏ
+  // Файл уже содержит терминальное состояние, flush_journal не вызывался
   let loaded = load_journal(&directory, validate_operation).unwrap();
   assert_eq!(loaded.len(), 1);
   assert_eq!(loaded[0].stage, MediaOperationStage::Completed);

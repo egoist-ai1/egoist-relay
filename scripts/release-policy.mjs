@@ -25,6 +25,8 @@ const SECRET_PATTERNS = [
   /(?:password|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key)\s*[=:]\s*["'][^"'\r\n]{20,}["']/i,
   /https:\/\/(?:dns\.controld\.com\/[A-Za-z0-9_-]{8,}|dns\.nextdns\.io\/[a-f0-9]{6})(?:\b|\/)/i,
 ];
+const MOJIBAKE_PATTERN = /[\u0420\u0421][\u0400\u0402-\u040f\u0450\u0452-\u045f\u00a0-\u00bf\u2018-\u2026\u20ac\u2122\u0490\u0491\u00ab\u00bb]|[\u0420\u0421][\u0401\u0451](?![\u0430\u0431\u0433-\u044f])|\u0432\u0402|\u0432\u2020|\u0432\u20ac|\u0412[\u00a0-\u00bf\u00ab\u00bb]|\u0420\u00a0|\u0420 \u0412|\u0420\u040e|\ufffd|[\u00d0\u00d1][\u0080-\u00bf]|\u00e2\u20ac|[\u2568\u2564][\u0400-\u04ff\u2500-\u257f]|\u00c2[\u00a0-\u00bf]/;
+const MOJIBAKE_TEXT_EXT = /\.(?:rs|ts|tsx|js|mjs|cjs|json|toml|nsh|nsi|html|css|scss|strings|md|txt|bat|cmd|ps1|xml|rc|manifest|yml|yaml)$/i;
 
 export function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -57,6 +59,11 @@ export function assertNoSecrets(file, content) {
     const reservedFixture = /(?:^|\.)(?:example\.com|example\.org|example\.net|example|invalid|test)$/.test(host);
     requireCondition(reservedFixture, `Potential secret in source: ${file}`);
   }
+}
+
+export function assertNoMojibake(file, content) {
+  if (!MOJIBAKE_TEXT_EXT.test(file) || path.posix.basename(file) === 'package-lock.json') return;
+  requireCondition(!MOJIBAKE_PATTERN.test(content), `Potential mojibake/encoding corruption in source: ${file}`);
 }
 
 /** Секреты сети (provisioning.local.json и любые *.local.json) не должны быть под контролем Git. Вне репозитория проверка пропускается. */

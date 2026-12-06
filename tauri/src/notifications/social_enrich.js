@@ -38,6 +38,7 @@
     queue: [],
     bootUntil: sessionStartedAt + BOOT_MS,
     cutoffMs: sessionStartedAt - CLOCK_SKEW_MS,
+    stateDirty: false,
     filteredNoticeSignal: false,
     seeded: { igDm: false, igNews: false },
     viewerId: null,
@@ -73,6 +74,11 @@
         seen: rich.seenList.slice(-MAX_SEEN),
       }));
     } catch {}
+    rich.stateDirty = false;
+  }
+
+  function flushState() {
+    if (rich.stateDirty) saveState();
   }
 
   loadState();
@@ -97,6 +103,7 @@
       const oldest = rich.seenList.shift();
       if (oldest !== undefined) rich.seenSet.delete(oldest);
     }
+    rich.stateDirty = true;
     return true;
   }
 
@@ -196,27 +203,27 @@
       : undefined;
     if (eventTimeMs !== undefined) {
       if (eventTimeMs < rich.cutoffMs) {
-        saveState();
+        rich.stateDirty = true;
         return;
       }
     } else if (isX || suppress || !item.channelSeeded) {
-      saveState();
+      rich.stateDirty = true;
       return;
     }
 
     if (suppress || Date.now() < rich.bootUntil) {
-      saveState();
+      rich.stateDirty = true;
       return;
     }
     if (item.filteredByRule) {
       if (item.channel !== 'inbox') rich.filteredNoticeSignal = true;
-      saveState();
+      rich.stateDirty = true;
       return;
     }
     const title = cleanText(item.title, 256);
     const body = cleanText(item.body, 2048);
     if (!title && !body) {
-      saveState();
+      rich.stateDirty = true;
       return;
     }
     if (rich.queue.length >= MAX_QUEUE) rich.queue.shift();
@@ -228,7 +235,7 @@
       avatarUrl: typeof item.avatarUrl === 'string' && item.avatarUrl.startsWith('https://') ? item.avatarUrl : undefined,
       targetUrl: typeof item.targetUrl === 'string' && item.targetUrl.startsWith('https://') ? item.targetUrl : undefined,
     });
-    saveState();
+    rich.stateDirty = true;
   }
 
   function recordHeaders(rawHeaders) {
@@ -367,6 +374,7 @@
         const noticeId = entry?.entryId || notification?.id;
         if (!noticeId || !body) continue;
         const title = name ? `${name}${handle ? ` (@${handle})` : ''} · ${kind}` : (handle ? `@${handle} · ${kind}` : `X · ${kind}`);
+        const targetHandle = tweetUserResult?.core?.screen_name || tweetUserResult?.legacy?.screen_name || handle;
         recordItem({
           id: `x:g:${noticeId}`,
           altId: tweetId ? `x:tweet:${tweetId}:${kind}` : undefined,
@@ -376,7 +384,7 @@
           title,
           body,
           avatarUrl: upgradeXAvatar(avatar),
-          targetUrl: handle && tweetId ? `https://x.com/${handle}/status/${tweetId}` : 'https://x.com/notifications',
+          targetUrl: targetHandle && tweetId ? `https://x.com/${targetHandle}/status/${tweetId}` : 'https://x.com/notifications',
         }, suppress);
       }
     }
@@ -512,15 +520,19 @@
     if (!config.enabled || !data || typeof data !== 'object' || isAuthSurface()) return;
     const url = String(rawUrl || '');
     const effectiveSuppress = suppress || isCursorPaginationUrl(url);
-    if (isX) {
-      if (/\/badge_count\//.test(url)) return;
-      if (/\/i\/api\/2\/notifications\//.test(url)) parseXNotificationsRest(data, effectiveSuppress);
-      if (/\/i\/api\/graphql\/.*NotificationsTimeline/.test(url)) parseXNotificationsGraphql(data, effectiveSuppress);
-      if (/\/i\/api\/1\.1\/dm\//.test(url)) parseXDm(data, effectiveSuppress);
-      return;
+    try {
+      if (isX) {
+        if (/\/badge_count\//.test(url)) return;
+        if (/\/i\/api\/2\/notifications\//.test(url)) parseXNotificationsRest(data, effectiveSuppress);
+        if (/\/i\/api\/graphql\/.*NotificationsTimeline/.test(url)) parseXNotificationsGraphql(data, effectiveSuppress);
+        if (/\/i\/api\/1\.1\/dm\//.test(url)) parseXDm(data, effectiveSuppress);
+        return;
+      }
+      if (/\/api\/v1\/direct_v2\/inbox/.test(url)) parseIgDirect(data, effectiveSuppress);
+      if (/\/api\/v1\/news\/inbox/.test(url)) parseIgNews(data, effectiveSuppress);
+    } finally {
+      flushState();
     }
-    if (/\/api\/v1\/direct_v2\/inbox/.test(url)) parseIgDirect(data, effectiveSuppress);
-    if (/\/api\/v1\/news\/inbox/.test(url)) parseIgNews(data, effectiveSuppress);
   }
 
   const origFetch = window.fetch;

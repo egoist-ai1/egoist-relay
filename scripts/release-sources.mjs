@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TextEncoder } from 'node:util';
 import { zipSync } from 'fflate';
-import { assertNoSecrets, readConfiguration, requireCondition, selectSourceFiles, sha256, validateConfiguration,
+import { assertNoMojibake, assertNoSecrets, readConfiguration, requireCondition, selectSourceFiles, sha256, validateConfiguration,
   validateGenericPackaging, validateInstallerPathBudget, validateRuntime, validateSourceImports } from './release-policy.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +32,11 @@ try {
   const imports = await validateSourceImports(root, files);
   for (const relative of files) {
     const bytes = await readFile(path.join(root, relative));
-    if (!bytes.includes(0)) assertNoSecrets(relative, bytes.toString('utf8'));
+    if (!bytes.includes(0)) {
+      const text = bytes.toString('utf8');
+      assertNoSecrets(relative, text);
+      assertNoMojibake(relative, text);
+    }
     entries[relative] = [new Uint8Array(bytes), { mtime: new Date('1980-01-01T00:00:00Z') }];
     sourceManifest.push({ path: relative, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
   }

@@ -675,7 +675,7 @@ fn install_windows(webview: &Webview, service: &'static str) -> Result<(), Strin
           use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN};
           let is_down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
           let Some(shortcut) = match_shortcut(key, is_down, key_down(0x11), key_down(0x12), key_down(0x10)) else { return Ok(()); };
-          // Р СџР В°Р В»Р С‘РЎвЂљРЎР‚РЎС“ Р С”Р С•Р СР В°Р Р…Р Т‘ Р С•РЎвЂљР С”РЎР‚РЎвЂ№Р Р†Р В°РЎР‹РЎвЂљ РЎвЂљР С•Р В»РЎРЉР С”Р С• Р С•Р С”Р Р…Р В° X Р С‘ Instagram: Р С•РЎРѓРЎвЂљР В°Р В»РЎРЉР Р…РЎвЂ№Р С Ctrl+K Р Р…РЎС“Р В¶Р ВµР Р… РЎРѓР В°Р СР С‘Р С (РЎРѓРЎРѓРЎвЂ№Р В»Р С”Р В° Р Р† РЎР‚Р ВµР Т‘Р В°Р С”РЎвЂљР С•РЎР‚Р Вµ, Р С—Р С•Р С‘РЎРѓР С”)
+          // Палитру команд открывают только окна X и Instagram: остальным Ctrl+K нужен самим (ссылка в редакторе, поиск)
           if shortcut == Shortcut::Palette && !(is_social_label(&accelerator_label) && !has_social_overlay()) { return Ok(()); }
           args.SetHandled(true)?;
           let mut physical = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
@@ -952,11 +952,11 @@ mod tests {
 
   #[test]
   fn dangerous_and_double_extensions_are_refused_for_page_content() {
-    for name in ["setup.exe", "Р РЋРЎвЂЎРЎвЂРЎвЂљ.pdf.exe", "run.BAT", "a.ps1", "x.js", "link.lnk", "note.hta", "driver.dll", "k.reg", "p.pif", "m.msi",
+    for name in ["setup.exe", "Счёт.pdf.exe", "run.BAT", "a.ps1", "x.js", "link.lnk", "note.hta", "driver.dll", "k.reg", "p.pif", "m.msi",
       "report.exe.txt", ".exe", "archive.jar", "s.vbs", "s.wsf", "c.cpl", "a.scr", "s.com", "a.cmd", "a.psm1", "a.jse", "a.vbe", "a.wsh"] {
       assert!(is_blocked_file_name(name), "{name} must be blocked");
     }
-    for name in ["photo.png", "document.pdf", "archive.zip", "video.mp4", "README", "notes.txt", "jsonl", "exe", "Р РЋРЎвЂЎРЎвЂРЎвЂљ.pdf"] {
+    for name in ["photo.png", "document.pdf", "archive.zip", "video.mp4", "README", "notes.txt", "jsonl", "exe", "Счёт.pdf"] {
       assert!(!is_blocked_file_name(name), "{name} must be allowed");
     }
   }

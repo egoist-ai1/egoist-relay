@@ -95,7 +95,7 @@ pub static LAST_URL: LazyLock<std::sync::Mutex<String>> =
 
 pub const DEFAULT_WINDOW_TITLE: &str = match std::option_env!("APP_TITLE") {
   Some(title) => title,
-  None => "Р вЂР ВµРЎР‚Р ВµРЎРѓРЎвЂљР В°",
+  None => "Береста",
 };
 
 pub const BASE_URL: &str = match std::option_env!("BASE_URL") {
@@ -180,7 +180,7 @@ pub fn run() {
       window.data_directory = Some(profile.join("main"));
     }
   }
-  // Info Р Т‘Р В»РЎРЏ Р Р†РЎРѓР ВµР С–Р С•, Debug Р Т‘Р В»РЎРЏ РЎРѓР Р†Р С•Р ВµР С–Р С• Р С”Р С•Р Т‘Р В°; 2 Р СљР вЂ Р Р…Р В° РЎвЂћР В°Р в„–Р В», РЎвЂљРЎР‚Р С‘ РЎвЂћР В°Р в„–Р В»Р В° Р Р† Р С‘РЎРѓРЎвЂљР С•РЎР‚Р С‘Р С‘
+  // Info для всего, Debug для своего кода; 2 МБ на файл, три файла в истории
   let mut log_builder = tauri_plugin_log::Builder::default()
     .level(log::LevelFilter::Info)
     .level_for("app_lib", log::LevelFilter::Debug)
@@ -214,7 +214,7 @@ pub fn run() {
         window.show().unwrap_or_default();
         window.unminimize().unwrap_or_default();
         window.set_focus().unwrap_or_default();
-        // Р вЂРЎС“Р Т‘Р С‘РЎвЂљ РЎС“РЎРѓРЎвЂ№Р С—Р В»РЎвЂР Р…Р Р…РЎвЂ№Р в„– РЎРѓР ВµРЎР‚Р Р†Р С‘РЎРѓ, Р Р…Р Вµ Р С—Р С•Р В»Р В°Р С–Р В°РЎРЏРЎРѓРЎРЉ Р Р…Р В° РЎРѓР С•Р В±РЎвЂ№РЎвЂљР С‘Р Вµ Focused
+        // Будит усыплённый сервис, не полагаясь на событие Focused
         multi_app::refresh_main_window_visibility(app);
       } else if let Err(error) = create_main_window(app) {
         log::error!("Failed to restore the main Relay window: {error}");
@@ -227,7 +227,7 @@ pub fn run() {
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init());
 
-  // Р вЂ™ Windows Telegram Р С‘РЎРѓР С—Р С•Р В»РЎРЉР В·РЎС“Р ВµРЎвЂљ WinRT, Р В° РЎРѓР С•РЎвЂ Р С‘Р В°Р В»РЎРЉР Р…РЎвЂ№Р С РЎРѓРЎвЂљРЎР‚Р В°Р Р…Р С‘РЎвЂ Р В°Р С Р Р…РЎС“Р В¶Р ВµР Р… Р С‘РЎРѓРЎвЂ¦Р С•Р Т‘Р Р…РЎвЂ№Р в„– Web Notification API.
+  // В Windows Telegram использует WinRT, а социальным страницам нужен исходный Web Notification API.
   #[cfg(not(windows))]
   let app = app.plugin(tauri_plugin_notification::init());
 
@@ -300,7 +300,6 @@ pub fn run() {
     }
     // Manage app state
     app.manage(AppState::new(AppStateStruct::default()));
-    // Р СћРЎС“Р Р…Р Р…Р ВµР В»РЎРЉ Р С—Р С•Р Т‘Р Р…Р С‘Р СР В°Р ВµРЎвЂљРЎРѓРЎРЏ Р Т‘Р С• Р С•Р С”Р С•Р Р…: WebView Р С—Р С•Р В»РЎС“РЎвЂЎР В°РЎР‹РЎвЂљ Р С—Р С•РЎР‚РЎвЂљ SOCKS Р С—РЎР‚Р С‘ РЎРѓР С•Р В·Р Т‘Р В°Р Р…Р С‘Р С‘; Р В±Р ВµР В· РЎвЂљРЎС“Р Р…Р Р…Р ВµР В»РЎРЏ Р С—РЎР‚Р С•Р С”РЎРѓР С‘ РЎРѓР СР С•РЎвЂљРЎР‚Р С‘РЎвЂљ Р Р…Р В° Р В·Р В°Р С”РЎР‚РЎвЂ№РЎвЂљРЎвЂ№Р в„– Р С—Р С•РЎР‚РЎвЂљ
     if let Err(err) = inline_media::initialize(app.handle()) {
       log::warn!("[EgoistRelay] Cannot clean temporary media: {err}");
     }
@@ -388,13 +387,12 @@ pub fn run() {
     .expect("error while building Egoist Relay")
     .run(|_app, event| match event {
       tauri::RunEvent::Exit => {
-        // Р С›РЎвЂљР СР ВµРЎвЂљР С”Р В° РЎв‚¬РЎвЂљР В°РЎвЂљР Р…Р С•Р С–Р С• Р Р†РЎвЂ№РЎвЂ¦Р С•Р Т‘Р В°: РЎРѓР В±Р С•Р С‘ Р Т‘Р С•РЎвЂЎР ВµРЎР‚Р Р…Р С‘РЎвЂ¦ Р С—РЎР‚Р С•РЎвЂ Р ВµРЎРѓРЎРѓР С•Р Р† Р В±Р ВµР В· Р Р…Р ВµРЎвЂ Р Р† Р В¶РЎС“РЎР‚Р Р…Р В°Р В»Р Вµ Р С•РЎвЂљР В»Р С‘РЎвЂЎР В°РЎР‹РЎвЂљРЎРѓРЎРЏ Р С•РЎвЂљ Р В·Р В°Р С”РЎР‚РЎвЂ№РЎвЂљР С‘РЎРЏ
+        // Отметка штатного выхода: сбои дочерних процессов без неё в журнале отличаются от закрытия
         log::info!("[EgoistRelay] Exit requested");
         media_operations::flush_journal();
         research_bridge::shutdown();
         inline_media::shutdown();
         social_stage::shutdown();
-        // Р СџР С•РЎРѓР В»Р ВµР Т‘Р Р…Р С‘Р С: Xray Р Р…РЎС“Р В¶Р ВµР Р… Р СР С•РЎРѓРЎвЂљРЎС“ Р С‘ Р СР ВµР Т‘Р С‘Р В°-Р Р†Р С•РЎР‚Р С”Р ВµРЎР‚Р В°Р С Р Т‘Р С• Р С‘РЎвЂ¦ Р С•РЎРѓРЎвЂљР В°Р Р…Р С•Р Р†Р С”Р С‘
       }
       _ => {}
     });
@@ -563,7 +561,7 @@ fn create_main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, St
   ))
   .on_download(|window, event| multi_app::handle_download(&window, "telegram", event));
 
-  // Главное окно (Telegram) тоже ходит в сеть только через туннель; окна с window_features наследуют окружение
+  // Параметры профиля WebView2 для главного окна Telegram (сеть — системная Windows).
   #[cfg(windows)]
   let mut main_builder = main_builder.additional_browser_args(&crate::fs_guard::service_browser_arguments("telegram"));
 
@@ -654,6 +652,13 @@ mod app_url_tests {
     for value in ["https://x.com/", "file:///C:/Windows/", "javascript:alert(1)",
       "http://user@tauri.localhost/", "http://tauri.localhost:9000/", "//example.com/"] {
       assert!(resolve_app_url(value, &base).is_none(), "{value}");
+    }
+  }
+
+  #[test]
+  fn default_window_title_is_clean_russian_beresta() {
+    if option_env!("APP_TITLE").is_none() {
+      assert_eq!(DEFAULT_WINDOW_TITLE, "Береста");
     }
   }
 }

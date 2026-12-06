@@ -474,7 +474,7 @@ mod tests {
     let incoming = ready + Duration::from_secs(1);
     assert_eq!(activity.observe(incoming, reading(1, 1)), None);
     let show = incoming + WEB_NOTICE_WAIT;
-    let (ticket, channel) = activity.observe(show, reading(1, 1)).expect("0 в†’ 1 must trigger once");
+    let (ticket, channel) = activity.observe(show, reading(1, 1)).expect("0 → 1 must trigger once");
     assert_eq!(channel, FallbackChannel::Notifications);
     assert!(activity.is_current(ticket));
     assert_eq!(activity.observe(show, reading(1, 1)), None);

@@ -188,3 +188,17 @@ mod platform {
 }
 
 pub use platform::set_notifications_count;
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn tray_labels_and_tooltip_use_clean_russian_text() {
+    if option_env!("APP_TITLE").is_none() {
+      assert_eq!(DEFAULT_WINDOW_TITLE, "Береста");
+    }
+    assert_eq!(MENU_ITEM_OPEN_LABEL, "Открыть Бересту");
+    assert_eq!(MENU_ITEM_QUIT_LABEL, "Выйти из Бересты");
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "version": "1.13.1",
+  "version": "1.13.2",
   "files": [
     {
       "path": ".editorconfig",
@@ -129,12 +129,12 @@
     {
       "path": "installer/Cargo.lock",
       "bytes": 71139,
-      "sha256": "107ab42f9d11bc97e38292723dff5838e4640e941b914486f004310da25dee56"
+      "sha256": "2f0baa8c8a6c168beeb2690fedddc63479e5e016c8939f3255fa7a87c3a5b579"
     },
     {
       "path": "installer/Cargo.toml",
       "bytes": 1207,
-      "sha256": "49c312a01feff2a3ff9294a2c3607a2a470645838266beea74a8653c584d75b2"
+      "sha256": "8657313d30f3b0fe2cd0125423d7b7ebb6f9093af992f511b81f13d5ae4251c1"
     },
     {
       "path": "installer/assets/beresta-setup.manifest",
@@ -264,12 +264,12 @@
     {
       "path": "package-lock.json",
       "bytes": 524289,
-      "sha256": "913a65d509705cafebca6f4a3c61427358f48ec5b7559e1b9ff1c42af0ca6a17"
+      "sha256": "95124011edba38ec691bcb0b0808885a8bc05a1ea8617771960dfef3d55ce974"
     },
     {
       "path": "package.json",
-      "bytes": 7176,
-      "sha256": "ca713bdf344d3ca553f1ec62c4d6a95548081cae8fd0b91ee2d19b0cf9870f60"
+      "bytes": 7160,
+      "sha256": "13e8a25abbe37bcc8a9186501d8d44325bb07df3b7661e5c8b9d8792ed0b3b40"
     },
     {
       "path": "plugins/gitInfo.ts",
@@ -589,7 +589,7 @@
     {
       "path": "public/version.txt",
       "bytes": 7,
-      "sha256": "ca0bc79c4cde0ad64e1ec9df2882425197b5ba85704a4ac6bd67f8f99936eb25"
+      "sha256": "810ab97f4b3fccb9adf1db7959945b479635931ccc4a0243c34a41b739eae25a"
     },
     {
       "path": "public/voicechat_connecting.mp3",
@@ -973,13 +973,13 @@
     },
     {
       "path": "scripts/release-policy.mjs",
-      "bytes": 27585,
-      "sha256": "d86e3a4b76bc935d61697e1b8d0fd167f9a2b6bb1e03ee49a4eb0ed7b25480b7"
+      "bytes": 28432,
+      "sha256": "07343baa5ea593ccc4acd6e5f21d1d5c03e2a499dff5d6a53ff6bf83dacaa169"
     },
     {
       "path": "scripts/release-preflight.mjs",
-      "bytes": 2366,
-      "sha256": "74b119219a991103d72010ed57874297c4243c7c9c4a0e438442dadc020fbc23"
+      "bytes": 2459,
+      "sha256": "d32cfb52142169071cde498fc132e0001ec56aef153ee164aad264aa4fa4491c"
     },
     {
       "path": "scripts/release-runtime-archive.mjs",
@@ -993,8 +993,8 @@
     },
     {
       "path": "scripts/release-sources.mjs",
-      "bytes": 9354,
-      "sha256": "516bdda450f9af00833c7291a4f959b3af69a32b4163c150f855b1c3af836c20"
+      "bytes": 9455,
+      "sha256": "57d4888de089dc893187fc1552398ccd2198a87cc4cf2869a7d479b81b7ed15d"
     },
     {
       "path": "scripts/release-update.mjs",
@@ -16439,12 +16439,12 @@
     {
       "path": "tauri/Cargo.lock",
       "bytes": 174109,
-      "sha256": "f0e198c1ba4a02b95e3efa829137fce1d1a3d570279b03617950cf0e929bb96d"
+      "sha256": "dbc8b9efe50e1e2ca0eef19ac2c3bc4e531220596fdcaa1f6f11f521c4617ffa"
     },
     {
       "path": "tauri/Cargo.toml",
-      "bytes": 1929,
-      "sha256": "9d7c52caa2d334c2e252bcb091b1d8e76f7cdce96de01341328b9d8fd8d2bb9f"
+      "bytes": 1928,
+      "sha256": "32a3351fcb69c84849f9ff829be9f069242576186b91217dfabea72556dcfc72"
     },
     {
       "path": "tauri/build.rs",
@@ -17053,8 +17053,8 @@
     },
     {
       "path": "tauri/src/lib.rs",
-      "bytes": 27217,
-      "sha256": "af37a73f0335854ce2be7d9b6ce554db76fa6eff9ebfe4a1de2a720d063e6f93"
+      "bytes": 24675,
+      "sha256": "ca2c78d3fce68e3d923d35f4a8e768fdaac3ba943ef2dcf9175039d70e1c1252"
     },
     {
       "path": "tauri/src/main.rs",
@@ -17073,8 +17073,8 @@
     },
     {
       "path": "tauri/src/media/media_operations.rs",
-      "bytes": 60564,
-      "sha256": "35b54647962b15b38f9b49f72b5efb2f8a5af6853897762b067717952dff26ff"
+      "bytes": 57365,
+      "sha256": "9b6679c006fd06893051b5c583cf10adb4cb95e57ad320e266db0af5a66c5df3"
     },
     {
       "path": "tauri/src/media/media_operations_journal.rs",
@@ -17083,8 +17083,8 @@
     },
     {
       "path": "tauri/src/media/media_operations_tests.rs",
-      "bytes": 38974,
-      "sha256": "d137b0d8c5d146ab19bb8ac3c9de99464bf63478446522cc3e2a60b0c12f7b91"
+      "bytes": 38104,
+      "sha256": "c1a91988fc4d537e2af7bf0843b82c5abe8b3868dc9cd35a16cf5e608c273367"
     },
     {
       "path": "tauri/src/media/media_store.rs",
@@ -17108,8 +17108,8 @@
     },
     {
       "path": "tauri/src/media/social_stage.rs",
-      "bytes": 17907,
-      "sha256": "be72498473e17237a1f7330f1fe63e6378468d98753bd0d21aa66b67d909879c"
+      "bytes": 16774,
+      "sha256": "1c0c15fde292153ac05f3c844e61bfc0d7d1a4432cd0ac094c586d37633594d5"
     },
     {
       "path": "tauri/src/media/telegram_download_queue.rs",
@@ -17118,8 +17118,8 @@
     },
     {
       "path": "tauri/src/multi_app/downloads.rs",
-      "bytes": 52741,
-      "sha256": "211e9b7954086f0e4ff1e40e4ef1c43b20028f92b2921e59bf97b9329b8054e9"
+      "bytes": 52186,
+      "sha256": "4667573da9ecf4e7e88b541691785d126a3c8023c19f5149c6358fd62ef90215"
     },
     {
       "path": "tauri/src/multi_app/instagram_view.rs",
@@ -17128,13 +17128,13 @@
     },
     {
       "path": "tauri/src/multi_app/media_context.rs",
-      "bytes": 12443,
-      "sha256": "becf6aa13ecff60b786ff404ed30899a26efc8ca599f662fbbd9e70a56b16cae"
+      "bytes": 10669,
+      "sha256": "0acdbd30af8f184e2e1363664c92313386bf9cd4070e8b564b3a160ed39da0fb"
     },
     {
       "path": "tauri/src/multi_app/mod.rs",
-      "bytes": 114016,
-      "sha256": "47ad22b04777802a177ba6400f637a649da51aec0eaea9e2677c16c07a88fd7d"
+      "bytes": 80776,
+      "sha256": "ffa470379754f52eadd0c3742e9ebc960b985505e1ac7c24f8ef5fc93a5ecef9"
     },
     {
       "path": "tauri/src/multi_app/recovery.rs",
@@ -17143,8 +17143,8 @@
     },
     {
       "path": "tauri/src/multi_app/relay_cache.rs",
-      "bytes": 8768,
-      "sha256": "c625dcff4ba3102d0ea3a95fcb63fd2e27e6677ab4b91b7ae7b8e64077b9cd97"
+      "bytes": 7580,
+      "sha256": "fdd94ed0d1b5a97403d7ff055e939ddbccc6ae30cbd697164422a45dedf783c5"
     },
     {
       "path": "tauri/src/multi_app/service_url.rs",
@@ -17153,8 +17153,8 @@
     },
     {
       "path": "tauri/src/multi_app/sleep.rs",
-      "bytes": 35482,
-      "sha256": "d8a6cab6e48426d0b72ef5e485d332c3835be6c851b210b62dc885a9b72f0476"
+      "bytes": 24297,
+      "sha256": "187610e649f2c3c25542ef9075d2ba828ad335a653be98e105421760b5d9800f"
     },
     {
       "path": "tauri/src/notifications/avatar.rs",
@@ -17183,13 +17183,13 @@
     },
     {
       "path": "tauri/src/notifications/social_activity.rs",
-      "bytes": 26098,
-      "sha256": "76affd88bd7c0a8d2861c2aacdc1ce1a40283fac881d2717cc4f1340dfe95896"
+      "bytes": 26093,
+      "sha256": "b3326348c032bfa4d2bc82dd52235528779190f8acf589af33281468fcc7f13b"
     },
     {
       "path": "tauri/src/notifications/social_enrich.js",
-      "bytes": 28177,
-      "sha256": "5c19a1e3c854af0275faf0f82b71c99a2556c0d8131981527d9fc93d98d92c45"
+      "bytes": 28589,
+      "sha256": "cd1dd73db7bc19e917d9a50dc096699c482975de178efa2b311d33c28a733abd"
     },
     {
       "path": "tauri/src/notifications/social_enrich.rs",
@@ -17218,8 +17218,8 @@
     },
     {
       "path": "tauri/src/platform/runtime.rs",
-      "bytes": 10457,
-      "sha256": "3950b17ac5203437b2dda5010737bc97a62ceeef6c8ff11fea79a987989c4815"
+      "bytes": 7817,
+      "sha256": "875f222c862818830b9f8ab69342cfc1df49890dc314ef70cf25877630d1d99b"
     },
     {
       "path": "tauri/src/platform/win_acl.rs",
@@ -17253,8 +17253,8 @@
     },
     {
       "path": "tauri/src/research/bridge.rs",
-      "bytes": 65476,
-      "sha256": "771031b77752409cea6c9ce2a58c769505e9f0c7eb01e4e0456825ae5c0e81f9"
+      "bytes": 58643,
+      "sha256": "19a79a7bc9e8ae6a958fd2278f02544aadae3df484835a2153acb7166e50f32f"
     },
     {
       "path": "tauri/src/research/bridge_helpers.rs",
@@ -17273,8 +17273,8 @@
     },
     {
       "path": "tauri/src/research/social.rs",
-      "bytes": 67865,
-      "sha256": "2e23964a35b181d9b3df9e293b5195bd13fc2e74e6a6bd514e74e7ac5a1dc301"
+      "bytes": 63661,
+      "sha256": "6a496dec23141c2b96713366a4fce7d1a98f898fed167936c1a3cb3150605a03"
     },
     {
       "path": "tauri/src/research/social_tests.rs",
@@ -17303,8 +17303,8 @@
     },
     {
       "path": "tauri/src/services/bot_web_apps.rs",
-      "bytes": 42498,
-      "sha256": "844a202b246319ddbca684ab5ec4e5f2a0e0f62d121bb2b5cf909583982233f2"
+      "bytes": 36407,
+      "sha256": "ffb0b7887696f66160ebc3320a9bfeab19ff2fbc333dcf03fb5e4527aaf1fb1a"
     },
     {
       "path": "tauri/src/services/deeplink.rs",
@@ -17338,8 +17338,8 @@
     },
     {
       "path": "tauri/src/tray/mod.rs",
-      "bytes": 5959,
-      "sha256": "34efe0b4b3a0bcb7e051835d9a4bb34a98fce2f2ddcaaf5e61faae81c675eb1c"
+      "bytes": 6339,
+      "sha256": "5bdbbdf4844c0e806bc55691bc7f68407542a821ad0e884996cc8de1dc716ae0"
     },
     {
       "path": "tauri/src/update/commands.rs",

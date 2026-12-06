@@ -171,7 +171,7 @@ fn hide_view_checked(view: &Webview) -> bool {
   let _ = view.hide();
   let (tx, rx) = std::sync::mpsc::channel();
   if view.with_webview(move |platform| {
-    // Wry 0.57 Р РЋР С“Р В РЎвЂўР В Р’В·Р В РўвЂР В Р’В°Р РЋРІР‚ВР РЋРІР‚С™ Р В РўвЂР В РЎвЂўР РЋРІР‚РЋР В Р’ВµР РЋР вЂљР В Р вЂ¦Р В РЎвЂР В РІвЂћвЂ“ HWND Р В РЎвЂ Р В РЎвЂ”Р В Р’ВµР РЋР вЂљР В Р’ВµР В РўвЂР В Р’В°Р РЋРІР‚ВР РЋРІР‚С™ Р В Р’ВµР В РЎвЂ“Р В РЎвЂў Р В РЎвЂќР В РЎвЂўР В Р вЂ¦Р РЋРІР‚С™Р РЋР вЂљР В РЎвЂўР В Р’В»Р В Р’В»Р В Р’ВµР РЋР вЂљР РЋРЎвЂњ Р В РЎвЂќР В Р’В°Р В РЎвЂќ ParentWindow.
+    // Wry 0.57 создаёт дочерний HWND и передаёт его контроллеру как ParentWindow.
     let controller = platform.controller();
     let mut container = Default::default();
     let mut visible = windows_core::BOOL(1);
@@ -184,8 +184,8 @@ fn hide_view_checked(view: &Webview) -> bool {
     };
     let _ = tx.send(hidden);
   }).is_err() { return false; }
-  // Р В РЎСљР В Р’В° UI-Р В РЎвЂ”Р В РЎвЂўР РЋРІР‚С™Р В РЎвЂўР В РЎвЂќР В Р’Вµ tauri-runtime-wry Р В Р вЂ Р РЋРІР‚в„–Р В Р’В·Р РЋРІР‚в„–Р В Р вЂ Р В Р’В°Р В Р’ВµР РЋРІР‚С™ with_webview Р РЋР С“Р РЋР вЂљР В Р’В°Р В Р’В·Р РЋРЎвЂњ. Р В РЎвЂєР РЋРІР‚С™Р В Р вЂ Р В Р’ВµР РЋРІР‚С™ Р В РЎвЂР В Р’В· Р В РЎвЂўР РЋРІР‚РЋР В Р’ВµР РЋР вЂљР В Р’ВµР В РўвЂР В РЎвЂ
-  // Р В Р вЂ¦Р В Р’В° Р В РўвЂР РЋР вЂљР РЋРЎвЂњР В РЎвЂ“Р В РЎвЂўР В РЎВ Р В РЎвЂ”Р В РЎвЂўР РЋРІР‚С™Р В РЎвЂўР В РЎвЂќР В Р’Вµ Р В Р вЂ¦Р В Р’Вµ Р РЋР С“Р РЋРІР‚РЋР В РЎвЂР РЋРІР‚С™Р В Р’В°Р В Р’ВµР РЋРІР‚С™Р РЋР С“Р РЋР РЏ Р В РЎвЂ”Р В РЎвЂўР В РўвЂР РЋРІР‚С™Р В Р вЂ Р В Р’ВµР РЋР вЂљР В Р’В¶Р В РўвЂР В Р’ВµР В Р вЂ¦Р В РЎвЂР В Р’ВµР В РЎВ Р В РЎвЂ Р В Р вЂ¦Р В Р’Вµ Р В Р’В±Р В Р’В»Р В РЎвЂўР В РЎвЂќР В РЎвЂР РЋР вЂљР РЋРЎвЂњР В Р’ВµР РЋРІР‚С™ UI.
+  // На UI-потоке tauri-runtime-wry вызывает with_webview сразу. Ответ из очереди
+  // на другом потоке не считается подтверждением и не блокирует UI.
   rx.try_recv().unwrap_or(false)
 }
 
@@ -222,8 +222,8 @@ pub(crate) fn hide_for_workspace(app: &AppHandle) -> bool {
     for owner in apps.values_mut() { owner.visible = false; }
     true
   });
-  // Р В Р’В Р В Р’ВµР В Р’ВµР РЋР С“Р РЋРІР‚С™Р РЋР вЂљ Tauri Р РЋРІР‚С™Р В Р’В°Р В РЎвЂќР В Р’В¶Р В Р’Вµ Р РЋР С“Р В РЎвЂўР В РўвЂР В Р’ВµР РЋР вЂљР В Р’В¶Р В РЎвЂР РЋРІР‚С™ Р В РЎвЂўР В РЎвЂќР В Р вЂ¦Р В РЎвЂў, Р В РўвЂР В Р’В»Р РЋР РЏ Р В РЎвЂќР В РЎвЂўР РЋРІР‚С™Р В РЎвЂўР РЋР вЂљР В РЎвЂўР В РЎвЂ“Р В РЎвЂў Р В Р’В·Р В Р’В°Р В Р вЂ Р В Р’ВµР РЋР вЂљР РЋРІвЂљВ¬Р В Р’ВµР В Р вЂ¦Р В РЎвЂР В Р’Вµ Р РЋР вЂљР В Р’ВµР В РЎвЂ“Р В РЎвЂР РЋР С“Р РЋРІР‚С™Р РЋР вЂљР В Р’В°Р РЋРІР‚В Р В РЎвЂР В РЎвЂ Р В РЎвЂР В Р’В»Р В РЎвЂ
-  // Р РЋРЎвЂњР В Р вЂ¦Р В РЎвЂР РЋРІР‚РЋР РЋРІР‚С™Р В РЎвЂўР В Р’В¶Р В Р’ВµР В Р вЂ¦Р В РЎвЂР В Р’Вµ APPS Р В Р’ВµР РЋРІР‚В°Р РЋРІР‚В Р В РЎвЂўР В Р’В±Р РЋР вЂљР В Р’В°Р В Р’В±Р В Р’В°Р РЋРІР‚С™Р РЋРІР‚в„–Р В Р вЂ Р В Р’В°Р В Р’ВµР РЋРІР‚С™Р РЋР С“Р РЋР РЏ. Р В РЎСџР РЋР вЂљР В РЎвЂ Р В Р’В±Р В Р’В»Р В РЎвЂўР В РЎвЂќР В РЎвЂР РЋР вЂљР В РЎвЂўР В Р вЂ Р В РЎвЂќР В Р’Вµ Р В РЎвЂ”Р РЋР вЂљР В РЎвЂўР В Р вЂ Р В Р’ВµР РЋР вЂљР РЋР РЏР В Р’ВµР В РЎВ Р В РЎвЂ Р РЋРІР‚С™Р В Р’В°Р В РЎвЂќР В РЎвЂР В Р’Вµ HWND.
+  // Реестр Tauri также содержит окно, для которого завершение регистрации или
+  // уничтожение APPS ещё обрабатывается. При блокировке проверяем и такие HWND.
   for (label, view) in app.webviews() {
     if label.starts_with("mini-app-") && !label.starts_with("mini-app-popup-") {
       hidden &= hide_view_checked(&view);
@@ -296,7 +296,7 @@ pub(crate) async fn relay_mini_app_open(webview: Webview, app_handle: AppHandle,
       let popup_app = app_handle.clone(); let popup_id = id.clone();
       let builder = WebviewBuilder::new(&label, WebviewUrl::External(Url::parse("about:blank").unwrap()))
         .focused(false)
-        // Р В РІР‚в„ўР В РЎвЂќР В Р’В»Р В Р’В°Р В РўвЂР В РЎвЂќР В РЎвЂ Mini Apps Р В РЎвЂР РЋР С“Р В РЎвЂ”Р В РЎвЂўР В Р’В»Р РЋР Р‰Р В Р’В·Р РЋРЎвЂњР РЋР вЂ№Р РЋРІР‚С™ Р В Р вЂ Р РЋРІР‚в„–Р В РўвЂР В Р’ВµР В Р’В»Р В Р’ВµР В Р вЂ¦Р В Р вЂ¦Р В РЎвЂўР В Р’Вµ Р В РЎвЂўР В РЎвЂќР РЋР вЂљР РЋРЎвЂњР В Р’В¶Р В Р’ВµР В Р вЂ¦Р В РЎвЂР В Р’Вµ WebView2 Р В РЎвЂ Р РЋР С“Р В РЎвЂР РЋР С“Р РЋРІР‚С™Р В Р’ВµР В РЎВР В Р вЂ¦Р РЋРЎвЂњР РЋР вЂ№ Р РЋР С“Р В Р’ВµР РЋРІР‚С™Р РЋР Р‰.
+        // Вкладки Mini Apps используют выделенное окружение WebView2 и системную сеть.
         .additional_browser_args(&crate::fs_guard::service_browser_arguments("mini-apps")).data_directory(data_dir).disable_drag_drop_handler()
         .background_color(crate::platform::native_theme::background_color())
         .initialization_script(script)
@@ -322,6 +322,13 @@ pub(crate) async fn relay_mini_app_open(webview: Webview, app_handle: AppHandle,
   }
 }
 
+#[cfg(any(windows, test))]
+fn popup_title(url: &Url) -> String {
+  url
+    .host_str()
+    .map_or_else(|| "Береста · Мини-приложение".to_string(), |host| format!("Береста · {host}"))
+}
+
 #[cfg(windows)]
 fn create_popup(app: &AppHandle, owner_id: &str, url: Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
   use tauri::webview::NewWindowResponse;
@@ -340,7 +347,7 @@ fn create_popup(app: &AppHandle, owner_id: &str, url: Url, features: tauri::webv
     // and its existing Windows network policy. The popup has no Relay host permissions or bridge.
     let builder = tauri::WebviewWindowBuilder::new(app, &label, WebviewUrl::External(Url::parse("about:blank").unwrap()))
       .inner_size(960.0, 720.0).min_inner_size(480.0, 360.0).window_features(features)
-      .title(url.host_str().map_or_else(|| "Р В РІР‚ВР В Р’ВµР РЋР вЂљР В Р’ВµР РЋР С“Р РЋРІР‚С™Р В Р’В° Р вЂ™Р’В· Р В РЎС™Р В РЎвЂР В Р вЂ¦Р В РЎвЂ-Р В РЎвЂ”Р РЋР вЂљР В РЎвЂР В Р’В»Р В РЎвЂўР В Р’В¶Р В Р’ВµР В Р вЂ¦Р В РЎвЂР В Р’Вµ".to_string(), |host| format!("Р В РІР‚ВР В Р’ВµР РЋР вЂљР В Р’ВµР РЋР С“Р РЋРІР‚С™Р В Р’В° Р вЂ™Р’В· {host}")))
+      .title(popup_title(&url))
       .theme(Some(crate::platform::native_theme::window_theme())).background_color(crate::platform::native_theme::background_color()).visible(false).focused(false).disable_drag_drop_handler()
       .on_navigation(|next| next.as_str() == "about:blank" || parse_app_url(next.as_str()).is_ok())
       .on_new_window(|_, _| NewWindowResponse::Deny)
@@ -393,7 +400,7 @@ pub(crate) fn relay_mini_app_update(webview: Webview, app_handle: AppHandle, id:
     return if hide_app_views(&app_handle, &id) { Ok(()) } else { Err("MINI_APP_VISIBILITY_FAILED".into()) };
   }
 
-  // Р В Р Р‹Р В Р вЂ¦Р В Р’В°Р РЋРІР‚РЋР В Р’В°Р В Р’В»Р В Р’В° Р РЋР С“Р В РЎвЂќР РЋР вЂљР РЋРІР‚в„–Р В Р вЂ Р В Р’В°Р В Р’ВµР В РЎВ Р РЋР С“Р РЋРІР‚С™Р В Р’В°Р РЋР вЂљР РЋРІР‚в„–Р В РІвЂћвЂ“ Р В Р вЂ¦Р В Р’В°Р РЋРІР‚С™Р В РЎвЂР В Р вЂ Р В Р вЂ¦Р РЋРІР‚в„–Р В РІвЂћвЂ“ Р РЋР С“Р В Р’В»Р В РЎвЂўР В РІвЂћвЂ“. Р В Р Р‹Р В РЎВР В Р’ВµР В Р вЂ¦Р В Р’В° Р В Р вЂ Р В РЎвЂќР В Р’В»Р В Р’В°Р В РўвЂР В РЎвЂўР В РЎвЂќ Р В Р вЂ¦Р В Р’Вµ Р В РЎВР В РЎвЂўР В Р’В¶Р В Р’ВµР РЋРІР‚С™ Р В РЎвЂ”Р В РЎвЂўР В РЎвЂќР В Р’В°Р В Р’В·Р В Р’В°Р РЋРІР‚С™Р РЋР Р‰ Р В РўвЂР В Р вЂ Р В Р’В° Р РЋР С“Р В Р’В»Р В РЎвЂўР РЋР РЏ Р В РЎвЂўР В РўвЂР В Р вЂ¦Р В РЎвЂўР В Р вЂ Р РЋР вЂљР В Р’ВµР В РЎВР В Р’ВµР В Р вЂ¦Р В Р вЂ¦Р В РЎвЂў.
+  // Сначала скрываем старый нативный слой. Смена вкладок не может показать два слоя одновременно.
   let other_visible = {
     let apps = APPS.lock().map_err(|_| "MINI_APP_UNAVAILABLE")?;
     apps.iter().filter(|(other, state)| other.as_str() != id && state.visible)
@@ -735,5 +742,11 @@ mod tests {
     assert!(parse_bridge_event(&data.replace("owned", "foreign"), source, source, &state).is_none());
     assert!(parse_bridge_event("owned:{\"eventType\":\"execute_shell\"}", source, source, &state).is_none());
     assert!(parse_bridge_event(&"x".repeat(MAX_EVENT_BYTES + 1), source, source, &state).is_none());
+  }
+
+  #[test]
+  fn popup_title_uses_clean_beresta_prefix() {
+    assert_eq!(popup_title(&Url::parse("about:blank").unwrap()), "Береста · Мини-приложение");
+    assert_eq!(popup_title(&Url::parse("https://example.com/app").unwrap()), "Береста · example.com");
   }
 }
