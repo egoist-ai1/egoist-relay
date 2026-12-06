@@ -11,6 +11,7 @@ import {
   type ApiChatInviteJoinWebView,
   type ApiChatReactions,
   type ApiDraft,
+  type ApiEmojiStatusType,
   type ApiGroupCall,
   type ApiMessage,
   type ApiMissingInvitedUser,
@@ -56,6 +57,7 @@ import {
 } from '../apiBuilders/chats';
 import { buildApiPhoto } from '../apiBuilders/common';
 import { buildApiMessage, buildMessageDraft } from '../apiBuilders/messages';
+import { buildApiWallpaper } from '../apiBuilders/misc';
 import {
   buildApiBotVerification,
   buildApiPeerId,
@@ -786,6 +788,7 @@ async function getFullChannelInfo(
     mainTab,
     guardBotId,
     ttlPeriod,
+    wallpaper,
   } = result.fullChat;
 
   if (chatPhoto) {
@@ -888,6 +891,7 @@ async function getFullChannelInfo(
       arePaidMessagesAvailable: paidMessagesAvailable,
       mainTab: mainTab && buildApiProfileTab(mainTab),
       guardBotId: guardBotId ? buildApiPeerId(guardBotId, 'user') : undefined,
+      wallpaper: wallpaper ? buildApiWallpaper(wallpaper) : undefined,
     },
     chats,
     userStatusesById: statusesById,
@@ -1014,12 +1018,13 @@ export async function createChannel({
 }
 
 export async function joinChannel({
-  channelId, accessHash, theme,
+  channelId, accessHash, theme, forNews,
 }: {
-  channelId: string; accessHash: string; theme?: ApiThemeParameters;
+  channelId: string; accessHash: string; theme?: ApiThemeParameters; forNews?: true;
 }): Promise<ApiChatInviteJoinWebView | { type: 'ok' } | undefined> {
   const result = await invokeRequest(new GramJs.channels.JoinChannel({
     channel: buildInputChannel(channelId, accessHash),
+    forNews,
   }), {
     shouldThrow: true,
   });
@@ -1032,6 +1037,7 @@ export async function joinChannel({
     return requestChatJoinWebView(result, theme);
   }
 
+  handleGramJsUpdate(result.updates);
   return { type: 'ok' };
 }
 
@@ -2006,6 +2012,7 @@ export function toggleForum({
     channel: buildInputChannel(id, accessHash),
     enabled: isEnabled,
     tabs: Boolean(chat.withForumTabs),
+    sidebar: Boolean(chat.withForumSidebar),
   }), {
     shouldReturnTrue: true,
     shouldThrow: true,
@@ -2230,6 +2237,91 @@ export function toggleAutoTranslation({
   return invokeRequest(new GramJs.channels.ToggleAutotranslation({
     channel: buildInputChannel(chat.id, chat.accessHash),
     enabled: isEnabled,
+  }), {
+    shouldReturnTrue: true,
+  });
+}
+
+export async function updateChatProfileColor({
+  chat,
+  colorId,
+  forProfile = true,
+  backgroundEmojiId,
+}: {
+  chat: ApiChat;
+  colorId?: number;
+  forProfile?: boolean;
+  backgroundEmojiId?: string;
+}) {
+  const channel = buildInputChannel(chat.id, chat.accessHash);
+  const existingPeerColor = forProfile ? chat.profileColor : chat.color;
+  const resolvedBgEmojiId = backgroundEmojiId !== undefined
+    ? (backgroundEmojiId || undefined)
+    : (existingPeerColor?.type === 'regular' ? existingPeerColor.backgroundEmojiId : undefined);
+
+  try {
+    const result = await invokeRequest(new GramJs.channels.UpdateColor({
+      channel,
+      forProfile: forProfile || undefined,
+      color: colorId,
+      backgroundEmojiId: resolvedBgEmojiId ? BigInt(resolvedBgEmojiId) : undefined,
+    }), { shouldThrow: true });
+    if (!result) return undefined;
+
+    const response = await invokeRequest(new GramJs.channels.GetChannels({ id: [channel] }), {
+      shouldThrow: true,
+    });
+    const updated = response?.chats
+      .map((peer) => buildApiChatFromPreview(peer))
+      .find((peer) => peer?.id === chat.id && !peer.isMin);
+    if (!updated) return undefined;
+
+    if (!forProfile) {
+      const { color } = updated;
+      if (color?.type === 'collectible' || color?.color !== colorId
+        || color?.backgroundEmojiId !== resolvedBgEmojiId) return undefined;
+      return { color } as const;
+    }
+
+    const { profileColor } = updated;
+    if (profileColor?.type === 'collectible' || profileColor?.color !== colorId
+      || profileColor?.backgroundEmojiId !== resolvedBgEmojiId) return undefined;
+
+    return { profileColor } as const;
+  } catch (err) {
+    return err instanceof RPCError && err.errorMessage.startsWith('BOOSTS_REQUIRED') ? 'boostsRequired' : undefined;
+  }
+}
+
+export function updateChatEmojiStatus({
+  chat, emojiStatus,
+}: {
+  chat: ApiChat;
+  emojiStatus?: ApiEmojiStatusType;
+}) {
+  const mtpStatus = emojiStatus?.type === 'collectible'
+    ? new GramJs.EmojiStatusCollectible({
+      collectibleId: BigInt(emojiStatus.collectibleId),
+      documentId: BigInt(emojiStatus.documentId),
+      title: emojiStatus.title,
+      slug: emojiStatus.slug,
+      patternDocumentId: BigInt(emojiStatus.patternDocumentId),
+      centerColor: 0,
+      edgeColor: 0,
+      patternColor: 0,
+      textColor: 0,
+      until: emojiStatus.until,
+    })
+    : emojiStatus
+      ? new GramJs.EmojiStatus({
+        documentId: BigInt(emojiStatus.documentId),
+        until: emojiStatus.until,
+      })
+      : new GramJs.EmojiStatusEmpty();
+
+  return invokeRequest(new GramJs.channels.UpdateEmojiStatus({
+    channel: buildInputChannel(chat.id, chat.accessHash),
+    emojiStatus: mtpStatus,
   }), {
     shouldReturnTrue: true,
   });

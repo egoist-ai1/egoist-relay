@@ -29,6 +29,7 @@ import FloatingActionButton from '../../ui/FloatingActionButton';
 import InputText from '../../ui/InputText';
 import ListItem from '../../ui/ListItem';
 import TextArea from '../../ui/TextArea';
+import ManageChatAppearance from './ManageChatAppearance';
 
 import './Management.scss';
 
@@ -258,6 +259,7 @@ const ManageChannel: FC<OwnProps & StateProps> = ({
               <span className="subtitle">{isChannelPublic ? lang('TypePublic') : lang('TypePrivate')}</span>
             </ListItem>
           )}
+          <ManageChatAppearance chatId={chatId} />
           <ListItem
             icon="message"
             multiline

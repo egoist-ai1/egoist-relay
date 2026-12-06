@@ -30,7 +30,7 @@ import Button from '../ui/Button';
 import ProgressSpinner from '../ui/ProgressSpinner';
 import MediaContextMenu from './MediaContextMenu';
 import MediaLoadError from './MediaLoadError';
-import VideoPlayerControls from './VideoPlayerControls';
+import VideoPlayerControls, { type VideoQualityOption } from './VideoPlayerControls';
 
 import './VideoPlayer.scss';
 
@@ -55,6 +55,9 @@ type OwnProps = {
   isClickDisabled?: boolean;
   isSponsoredMessage?: boolean;
   timestamp?: number;
+  qualityOptions?: VideoQualityOption[];
+  selectedQualityId?: string;
+  onQualityChange?: (qualityId: string) => void;
   handleSponsoredClick?: (isFromMedia?: boolean) => void;
   onClose: (e: React.MouseEvent<HTMLElement, MouseEvent>) => void;
 };
@@ -86,6 +89,9 @@ const VideoPlayer: FC<OwnProps> = ({
   isClickDisabled,
   isSponsoredMessage,
   timestamp,
+  qualityOptions,
+  selectedQualityId,
+  onQualityChange,
   handleSponsoredClick,
   onClose,
 }) => {
@@ -98,6 +104,7 @@ const VideoPlayer: FC<OwnProps> = ({
   const playerRef = useRef<HTMLDivElement>();
   const videoRef = useRef<HTMLVideoElement>();
   const resumeRef = useRef<{ url: string; position: number; shouldPlay: boolean }>();
+  const qualitySwitchRef = useRef<{ position: number; shouldPlay: boolean }>();
   const onlineRecoveryCountRef = useRef(0);
   const [failedUrl, setFailedUrl] = useState<string>();
   const [isPlaying, setIsPlaying] = useState(!IS_TOUCH_ENV || !IS_IOS);
@@ -209,7 +216,31 @@ const VideoPlayer: FC<OwnProps> = ({
     if (shouldPlay && !noPlay && isMediaViewerOpen) safePlay(video);
   });
 
+  const handleQualityChange = useLastCallback((nextId: string) => {
+    const video = videoRef.current;
+    if (video && nextId !== selectedQualityId) {
+      qualitySwitchRef.current = {
+        position: video.currentTime,
+        shouldPlay: !video.paused || isPlaying,
+      };
+    }
+    onQualityChange?.(nextId);
+  });
+
   const handleReloadedMetadata = useLastCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const qualityResume = qualitySwitchRef.current;
+    if (qualityResume) {
+      qualitySwitchRef.current = undefined;
+      const loadedDuration = e.currentTarget.duration;
+      if (qualityResume.position > 0 && !Number.isNaN(loadedDuration)) {
+        e.currentTarget.currentTime = Math.min(qualityResume.position, loadedDuration);
+      }
+      if (qualityResume.shouldPlay) {
+        safePlay(e.currentTarget);
+      }
+      return;
+    }
+
     const resume = resumeRef.current;
     if (!resume || resume.url !== url) return;
     resumeRef.current = undefined;
@@ -359,17 +390,20 @@ const VideoPlayer: FC<OwnProps> = ({
   useEffect(() => {
     if (!isMediaViewerOpen) return undefined;
     const rewind = (dir: number) => {
-      if (!isFullscreen) return;
-      const video = videoRef.current!;
+      const video = videoRef.current;
+      if (!video) return;
       const newTime = clamp(video.currentTime + dir * REWIND_STEP, 0, video.duration);
       if (Number.isFinite(newTime)) {
         video.currentTime = newTime;
+        setCurrentTime(newTime);
+        toggleControls(true, true);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isInPictureInPicture || isLoadFailed || e.defaultPrevented || (
         e.target instanceof HTMLElement && e.target.closest('.MediaContextHost, .MediaContextTrigger')
       )) return;
+      const shouldSeek = isFullscreen || (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
       switch (e.key) {
         case ' ':
         case 'Enter':
@@ -378,23 +412,27 @@ const VideoPlayer: FC<OwnProps> = ({
           break;
         case 'Left': // IE/Edge specific value
         case 'ArrowLeft':
+          if (!shouldSeek) return;
           e.preventDefault();
           rewind(-1);
           break;
         case 'Right': // IE/Edge specific value
         case 'ArrowRight':
+          if (!shouldSeek) return;
           e.preventDefault();
           rewind(1);
           break;
       }
     };
 
-    document.addEventListener('keydown', handleKeyDown, false);
+    // В полноэкранном режиме обработчик перехватывает клавиши до нативных элементов управления видео
+    document.addEventListener('keydown', handleKeyDown, isFullscreen);
 
     return () => {
-      document.removeEventListener('keydown', handleKeyDown, false);
+      document.removeEventListener('keydown', handleKeyDown, isFullscreen);
     };
-  }, [togglePlayState, isMediaViewerOpen, isFullscreen, isInPictureInPicture, isLoadFailed]);
+  }, [togglePlayState, isMediaViewerOpen, isFullscreen, isInPictureInPicture, isLoadFailed,
+    setCurrentTime, toggleControls]);
 
   const wrapperStyle = posterSize && !(isFullscreen && isPlayerFullscreenTarget)
     ? `width: ${posterSize.width}px; height: ${posterSize.height}px` : undefined;
@@ -492,6 +530,9 @@ const VideoPlayer: FC<OwnProps> = ({
           onVolumeChange={handleVolumeChange}
           onPlaybackRateChange={handlePlaybackRateChange}
           onSeekingChange={handleSeekingChange}
+          qualityOptions={qualityOptions}
+          selectedQualityId={selectedQualityId}
+          onQualityChange={handleQualityChange}
         />
       )}
       {hasContextMenu && <MediaContextMenu mediaRef={videoRef} actions={contextActions!} />}

@@ -78,7 +78,7 @@ impl CheckResult {
         available: true,
         version: Some(offer.version.to_string()),
         notes: Some(offer.manifest.notes.clone()),
-        size: Some(offer.manifest.installer.size),
+        size: Some(offer.manifest.installer_size()),
       },
     }
   }
@@ -246,7 +246,7 @@ fn emit_available(app: &AppHandle, offer: &Offer, ready: bool) {
   let payload = AvailablePayload {
     version: offer.version.to_string(),
     notes: offer.manifest.notes.clone(),
-    size: offer.manifest.installer.size,
+    size: offer.manifest.installer_size(),
     ready,
   };
   let _ = app.emit_to(MAIN_LABEL, "update-available", payload);
@@ -386,7 +386,7 @@ mod tests {
     let manifest = Manifest::parse(text.as_bytes()).unwrap();
     let offer = Offer {
       version: semver::Version::parse("1.2.3").unwrap(),
-      installer: crate::update::source::AssetRef { id: 13, name: manifest.installer.name.clone() },
+      installer: crate::update::source::AssetRef { id: 13, name: manifest.installer_name().to_string() },
       manifest,
     };
     let check = Check::Available(offer);

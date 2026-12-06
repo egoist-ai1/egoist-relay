@@ -6,9 +6,9 @@ import {
 } from '../../../lib/gramjs';
 import type { TwoFaParams } from '../../../lib/gramjs/client/2fa';
 import TelegramClient from '../../../lib/gramjs/client/TelegramClient';
-import { RPCError } from '../../../lib/gramjs/errors';
+import { isApiIdRejectedError, RPCError } from '../../../lib/gramjs/errors';
 import { Logger as GramJsLogger } from '../../../lib/gramjs/extensions/index';
-import { routeHealth } from '../../../lib/gramjs/network/connectionPolicy';
+import { backoffDelay, routeHealth, sleepUntilOnline } from '../../../lib/gramjs/network/connectionPolicy';
 
 import type { ThreadId } from '../../../types';
 import type {
@@ -81,6 +81,13 @@ import { ChatAbortController } from '../ChatAbortController';
 
 const DEFAULT_USER_AGENT = 'Unknown UserAgent';
 const DEFAULT_PLATFORM = 'Unknown platform';
+const SAVED_AUTH_BACKOFF = { baseMs: 500, capMs: 40_000 };
+const SAVED_AUTH_MAX_BACKOFF_STEP = 7;
+const SAVED_AUTH_WAIT_SLICE = 60_000;
+const REVOKED_SESSION_ERRORS = new Set([
+  'AUTH_KEY_INVALID', 'AUTH_KEY_UNREGISTERED', 'SESSION_EXPIRED', 'SESSION_REVOKED',
+  'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN',
+]);
 
 GramJsLogger.setLevel(DEBUG_GRAMJS ? 'debug' : 'warn');
 
@@ -91,14 +98,18 @@ const ABORT_CONTROLLERS = new Map<string, AbortController>();
 const RESEARCH_ABORT_CONTROLLERS = new Map<string, AbortController>();
 
 let client: TelegramClient;
+let apiIdRejection: { client: TelegramClient; error: RPCError } | undefined;
 let currentUserId: string | undefined;
 // accountRef устойчив для одного аккаунта (производный от userId, см. fetchCurrentUser), пока пользователь неизвестен — случайный
 // и в статусе «ready» не участвует. accountEpoch — сессия клиента: меняется при каждом подключении и не обнуляет регулятор демона.
 let researchAccountRef: string = crypto.randomUUID();
 let researchAccountEpoch = crypto.randomUUID();
 
-export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoidFunction) {
+export async function init(
+  initialArgs: ApiInitialArgs, onConnected?: NoneToVoidFunction,
+): Promise<'apiIdRejected' | void> {
   invalidateResearchAccount();
+  const activeEpoch = researchAccountEpoch;
   researchAccountRef = crypto.randomUUID();
   currentUserId = undefined;
   if (DEBUG) {
@@ -112,8 +123,14 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
     shouldDebugExportedSenders, langCode, isTestServerRequested, accountIds,
     hasPasskeySupport,
   } = initialArgs;
+  const hasSavedSession = Object.values(sessionData?.keys || {}).length > 0;
+  let hasVerifiedSession = false;
 
-  const session = new sessions.CallbackSession(sessionData, onSessionUpdate);
+  const session = new sessions.CallbackSession(sessionData, (snapshot) => {
+    if ((!hasSavedSession || hasVerifiedSession) && client?.session === session && !getApiIdRejection(client)) {
+      onSessionUpdate(snapshot);
+    }
+  });
 
   routeHealth.setListener((route) => {
     sendApiUpdate({ '@type': 'updateConnectionRoute', route });
@@ -123,7 +140,7 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
 
   (self as any).maxBufferSize = maxBufferSize;
 
-  client = new TelegramClient(
+  const activeClient = new TelegramClient(
     session,
     TELEGRAM_API_ID,
     TELEGRAM_API_HASH,
@@ -144,7 +161,13 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
     },
   );
 
-  client.addEventHandler(handleGramJsUpdate, gramJsUpdateEventBuilder);
+  const previousClient = client;
+  client = activeClient;
+  apiIdRejection = undefined;
+  previousClient?.destroy({ shouldKeepSession: true });
+  activeClient.addEventHandler((update: Update) => {
+    if (activeClient === client && !getApiIdRejection(activeClient)) handleGramJsUpdate(update);
+  }, gramJsUpdateEventBuilder);
 
   try {
     if (DEBUG) {
@@ -155,38 +178,68 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
       (self as any).GramJs = GramJs;
     }
 
-    try {
-      client.setPingCallback(getDifference);
-      await client.start({
-        phoneNumber: onRequestPhoneNumber,
-        phoneCode: onRequestCode,
-        password: onRequestPassword,
-        firstAndLastNames: onRequestRegistration,
-        onPasskeyOption,
-        qrCode: onRequestQrCode,
-        waitForQrCode: onWaitForQrCode,
-        onError: onAuthError,
-        initialMethod: platform === 'iOS' || platform === 'Android' ? 'phoneNumber' : 'qrCode',
-        shouldThrowIfUnauthorized: Object.values(sessionData?.keys || {}).length > 0,
-        webAuthToken,
-        webAuthTokenFailed: onWebAuthTokenFailed,
-        mockScenario,
-        accountIds,
-        hasPasskeySupport,
-      }, onConnected);
-    } catch (err: any) {
-      // eslint-disable-next-line no-console
-      console.error(err);
-
-      if (err.message !== 'Disconnect' && err.message !== 'Cannot send requests while disconnected') {
-        sendApiUpdate({
-          '@type': 'updateConnectionState',
-          connectionState: 'connectionStateBroken',
+    const isCurrent = () => activeClient === client && researchAccountEpoch === activeEpoch;
+    let hasConnected = false;
+    let attempt = 0;
+    activeClient.setPingCallback(getDifference);
+    while (isCurrent()) {
+      try {
+        await activeClient.start({
+          phoneNumber: onRequestPhoneNumber,
+          phoneCode: onRequestCode,
+          password: onRequestPassword,
+          firstAndLastNames: onRequestRegistration,
+          onPasskeyOption,
+          qrCode: onRequestQrCode,
+          waitForQrCode: onWaitForQrCode,
+          onError: onAuthError,
+          initialMethod: platform === 'iOS' || platform === 'Android' ? 'phoneNumber' : 'qrCode',
+          shouldThrowIfUnauthorized: hasSavedSession,
+          webAuthToken,
+          webAuthTokenFailed: onWebAuthTokenFailed,
+          mockScenario,
+          accountIds,
+          hasPasskeySupport,
+        }, () => {
+          if (hasConnected || !isCurrent()) return;
+          hasConnected = true;
+          onConnected?.();
         });
+        break;
+      } catch (err: unknown) {
+        if (!isCurrent()) return;
+        if (reportApiIdRejection(activeClient, err)) return 'apiIdRejected';
 
+        const wasDisconnected = err instanceof Error && (err.message === 'Disconnect'
+          || err.message === 'Cannot send requests while disconnected');
+        if (hasSavedSession && !isRevokedSessionError(err)) {
+          sendApiUpdate({ '@type': 'updateConnectionState', connectionState: 'connectionStateConnecting' });
+          const retryAfter = getSavedAuthRetryDelay(err, attempt);
+          if (retryAfter === undefined) return;
+          if (!hasConnected || wasDisconnected) activeClient.disconnect();
+          if (err instanceof errors.FloodError) {
+            const retryAt = Date.now() + retryAfter;
+            while (isCurrent() && Date.now() < retryAt) {
+              await pause(Math.min(retryAt - Date.now(), SAVED_AUTH_WAIT_SLICE));
+            }
+          } else {
+            await sleepUntilOnline(retryAfter);
+          }
+          attempt = Math.min(attempt + 1, SAVED_AUTH_MAX_BACKOFF_STEP);
+          continue;
+        }
+
+        if (!wasDisconnected) {
+          // eslint-disable-next-line no-console
+          console.error(err);
+          sendApiUpdate({ '@type': 'updateConnectionState', connectionState: 'connectionStateBroken' });
+        }
         return;
       }
     }
+
+    if (!isCurrent() || getApiIdRejection(activeClient)) return;
+    hasVerifiedSession = true;
 
     if (DEBUG) {
       // eslint-disable-next-line no-console
@@ -195,12 +248,14 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
     }
 
     onAuthReady();
+    if (attempt) sendApiUpdate({ '@type': 'updateConnectionState', connectionState: 'connectionStateReady' });
     onSessionUpdate(session.getSessionData());
     sendApiUpdate({ '@type': 'updateApiReady' });
 
     initUpdatesManager(invokeRequest);
 
     void fetchCurrentUser();
+    return undefined;
   } catch (err) {
     if (DEBUG) {
       log('CONNECTING ERROR', err);
@@ -210,28 +265,63 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
   }
 }
 
+function getSavedAuthRetryDelay(error: unknown, attempt: number) {
+  if (error instanceof errors.FloodWaitError || error instanceof errors.FloodTestPhoneWaitError) {
+    return Math.max(error.seconds * 1000, SAVED_AUTH_BACKOFF.baseMs);
+  }
+
+  if (error instanceof RPCError && !(error instanceof errors.TimedOutError) && error.code < 500) return undefined;
+
+  return backoffDelay(attempt, SAVED_AUTH_BACKOFF);
+}
+
+function isRevokedSessionError(error: unknown) {
+  return error instanceof RPCError && REVOKED_SESSION_ERRORS.has(error.errorMessage);
+}
+
+function getApiIdRejection(activeClient: TelegramClient) {
+  return apiIdRejection && apiIdRejection.client === activeClient ? apiIdRejection.error : undefined;
+}
+
+function reportApiIdRejection(activeClient: TelegramClient, err: unknown) {
+  if (!isApiIdRejectedError(err)) return false;
+  if (activeClient !== client || getApiIdRejection(activeClient)) return true;
+
+  apiIdRejection = { client: activeClient, error: err };
+  invalidateResearchAccount();
+  stopUpdatesManager();
+  activeClient.destroy({ shouldKeepSession: true });
+  sendApiUpdate({
+    '@type': 'updateConnectionState',
+    connectionState: 'connectionStateApiIdRejected',
+  });
+  return true;
+}
+
 export function setIsPremium({ isPremium }: { isPremium: boolean }) {
   client.setIsPremium(isPremium);
 }
 
 const LOG_OUT_TIMEOUT = 2500;
 export async function destroy(noLogOut = false, noClearLocalDb = false) {
+  const activeClient = client;
   invalidateResearchAccount();
   researchAccountRef = crypto.randomUUID();
-  if (!noLogOut && client.isConnected()) {
+  if (!noLogOut && activeClient.isConnected()) {
     await Promise.race([
       invokeRequest(new GramJs.auth.LogOut()),
       pause(LOG_OUT_TIMEOUT),
     ]);
   }
 
+  if (activeClient !== client) return;
   if (!noClearLocalDb) {
     clearLocalDb();
     resetUpdatesManager();
   }
 
   stopUpdatesManager();
-  client.destroy();
+  activeClient.destroy();
 }
 
 export function disconnect() {
@@ -251,6 +341,10 @@ export function getResearchAccountBinding() {
   return { state, accountRef: researchAccountRef, accountEpoch: researchAccountEpoch };
 }
 
+export function getConnectedAccountEpoch(accountId: string) {
+  return currentUserId === accountId && client?.isConnected() ? researchAccountEpoch : undefined;
+}
+
 export function createResearchController(jobId: string) {
   if (RESEARCH_ABORT_CONTROLLERS.has(jobId)) throw new Error('BUSY');
   const controller = new AbortController();
@@ -262,9 +356,20 @@ export function finishResearchController(jobId: string) {
   RESEARCH_ABORT_CONTROLLERS.delete(jobId);
 }
 
-export async function invokeResearchRequest<T extends GramJs.AnyRequest>(request: T, signal: AbortSignal) {
+export async function invokeResearchRequest<T extends GramJs.AnyRequest>(
+  request: T, signal: AbortSignal, shouldNotResend?: boolean,
+) {
   if (signal.aborted) throw signal.reason;
-  const result = await client.invoke(request, undefined, signal, false, true);
+  const activeClient = client;
+  const error = getApiIdRejection(activeClient);
+  if (error) throw error;
+  let result: T['__response'];
+  try {
+    result = await activeClient.invoke(request, undefined, signal, false, true, shouldNotResend);
+  } catch (err) {
+    reportApiIdRejection(activeClient, err);
+    throw err;
+  }
   if (signal.aborted) throw signal.reason;
   processAndUpdateEntities(result);
   return result;
@@ -309,7 +414,7 @@ type InvokeRequestParams = {
   shouldIgnoreErrors?: boolean;
   abortControllerChatId?: string;
   abortControllerThreadId?: ThreadId;
-  abortControllerGroup?: 'call';
+  abortControllerGroup?: 'call' | `draft-audio-transcription:${string}`;
   shouldRetryOnTimeout?: boolean;
 };
 
@@ -332,6 +437,12 @@ export async function invokeRequest<T extends GramJs.AnyRequest>(
     shouldRetryOnTimeout, abortControllerGroup,
   } = params;
   const shouldReturnTrue = Boolean(params.shouldReturnTrue);
+  const activeClient = client;
+  const error = getApiIdRejection(activeClient);
+  if (error) {
+    if (shouldThrow && !shouldIgnoreErrors) throw error;
+    return undefined;
+  }
 
   let abortSignal: AbortSignal | undefined;
   if (abortControllerChatId) {
@@ -358,7 +469,8 @@ export async function invokeRequest<T extends GramJs.AnyRequest>(
       log('INVOKE', request.className);
     }
 
-    const result = await client.invoke(request, dcId, abortSignal, shouldRetryOnTimeout);
+    const result = await activeClient.invoke(request, dcId, abortSignal, shouldRetryOnTimeout);
+    if (client !== activeClient || getApiIdRejection(activeClient)) return undefined;
 
     processAndUpdateEntities(result);
 
@@ -372,6 +484,10 @@ export async function invokeRequest<T extends GramJs.AnyRequest>(
 
     return shouldReturnTrue ? result && true : result;
   } catch (err: any) {
+    if (reportApiIdRejection(activeClient, err) || activeClient !== client || getApiIdRejection(activeClient)) {
+      if (shouldThrow && !shouldIgnoreErrors) throw err;
+      return undefined;
+    }
     if (shouldIgnoreErrors) return undefined;
     if (DEBUG) {
       log('INVOKE ERROR', request.className);
@@ -466,6 +582,35 @@ export async function downloadMedia(
   }
 }
 
+export async function downloadResearchSticker(document: GramJs.Document, checkJob: () => void) {
+  checkJob();
+  const activeClient = client;
+  const progressCallback = Object.defineProperty(() => {}, 'isCanceled', {
+    get() {
+      try {
+        checkJob();
+        return activeClient !== client;
+      } catch {
+        return true;
+      }
+    },
+  });
+  const bytes = await activeClient.downloadFile(new GramJs.InputDocumentFileLocation({
+    id: document.id,
+    accessHash: document.accessHash,
+    fileReference: document.fileReference,
+    thumbSize: '',
+  }), {
+    dcId: document.dcId,
+    fileSize: Number(document.size),
+    workers: 1,
+    isResearchRequest: true,
+    progressCallback,
+  });
+  checkJob();
+  if (activeClient !== client) throw new Error('STALE_ACCOUNT');
+  return bytes instanceof Uint8Array ? bytes : undefined;
+}
 export function uploadFile(file: File, onProgress?: ApiOnProgress, resumeKey?: string) {
   return client.uploadFile({
     file, onProgress, workers: UPLOAD_WORKERS, resumeKey,
@@ -579,11 +724,7 @@ async function handleTerminatedSession() {
       shouldThrow: true,
     });
   } catch (err: any) {
-    if (
-      err.errorMessage === 'AUTH_KEY_UNREGISTERED'
-      || err.errorMessage === 'SESSION_REVOKED'
-      || err.errorMessage === 'USER_DEACTIVATED'
-    ) {
+    if (isRevokedSessionError(err)) {
       sendApiUpdate({
         '@type': 'updateConnectionState',
         connectionState: 'connectionStateBroken',

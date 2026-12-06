@@ -52,14 +52,16 @@ export function buildReplyButtons(
   }
 
   const markup = replyMarkup.rows.map(({ buttons }) => {
-    return buttons.map((button): ApiKeyboardButton | undefined => {
+    return buttons.map((button: GramJs.TypeKeyboardButton | GramJs.KeyboardInlineButton): ApiKeyboardButton => {
       const { text, style } = button;
+      const action = button instanceof GramJs.KeyboardButton || button instanceof GramJs.KeyboardInlineButton
+        ? button.type : button;
 
       const baseButton = omitUndefined<ApiKeyboardButtonBase>({
         style: style && buildApiKeyboardButtonStyle(style),
       });
 
-      if (button instanceof GramJs.KeyboardButton) {
+      if (!action || action instanceof GramJs.ButtonTypeDefault) {
         return {
           ...baseButton,
           type: 'command',
@@ -67,17 +69,17 @@ export function buildReplyButtons(
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonUrl) {
+      if (action instanceof GramJs.InlineButtonTypeUrl || action instanceof GramJs.KeyboardButtonUrl) {
         return {
           ...baseButton,
           type: 'url',
           text,
-          url: button.url,
+          url: action.url,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonCallback) {
-        if (button.requiresPassword) {
+      if (action instanceof GramJs.InlineButtonTypeCallback || action instanceof GramJs.KeyboardButtonCallback) {
+        if (action.requiresPassword) {
           return {
             ...baseButton,
             type: 'unsupported',
@@ -89,20 +91,20 @@ export function buildReplyButtons(
           ...baseButton,
           type: 'callback',
           text,
-          data: serializeBytes(button.data),
+          data: serializeBytes(action.data),
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonRequestPoll) {
+      if (action instanceof GramJs.ButtonTypeRequestPoll || action instanceof GramJs.KeyboardButtonRequestPoll) {
         return {
           ...baseButton,
           type: 'requestPoll',
           text,
-          isQuiz: button.quiz,
+          isQuiz: action.quiz,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonRequestPhone) {
+      if (action instanceof GramJs.ButtonTypeRequestPhone || action instanceof GramJs.KeyboardButtonRequestPhone) {
         return {
           ...baseButton,
           type: 'requestPhone',
@@ -110,7 +112,7 @@ export function buildReplyButtons(
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonBuy) {
+      if (action instanceof GramJs.InlineButtonTypeBuy || action instanceof GramJs.KeyboardButtonBuy) {
         if (receiptMessageId) {
           return {
             ...baseButton,
@@ -125,7 +127,7 @@ export function buildReplyButtons(
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonGame) {
+      if (action instanceof GramJs.InlineButtonTypeGame || action instanceof GramJs.KeyboardButtonGame) {
         return {
           ...baseButton,
           type: 'game',
@@ -133,59 +135,60 @@ export function buildReplyButtons(
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonSwitchInline) {
+      if (action instanceof GramJs.InlineButtonTypeSwitchInline
+        || action instanceof GramJs.KeyboardButtonSwitchInline) {
         return {
           ...baseButton,
           type: 'switchBotInline',
           text,
-          query: button.query,
-          isSamePeer: button.samePeer,
+          query: action.query,
+          isSamePeer: action.samePeer,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonUserProfile) {
+      if (action instanceof GramJs.InlineButtonTypeUserProfile || action instanceof GramJs.KeyboardButtonUserProfile) {
         return {
           ...baseButton,
           type: 'userProfile',
           text,
-          userId: button.userId.toString(),
+          userId: action.userId.toString(),
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonSimpleWebView) {
+      if (action instanceof GramJs.ButtonTypeSimpleWebView || action instanceof GramJs.KeyboardButtonSimpleWebView) {
         return {
           ...baseButton,
           type: 'simpleWebView',
           text,
-          url: button.url,
+          url: action.url,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonWebView) {
+      if (action instanceof GramJs.InlineButtonTypeWebView || action instanceof GramJs.KeyboardButtonWebView) {
         return {
           ...baseButton,
           type: 'webView',
           text,
-          url: button.url,
+          url: action.url,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonUrlAuth) {
+      if (action instanceof GramJs.InlineButtonTypeUrlAuth || action instanceof GramJs.KeyboardButtonUrlAuth) {
         return {
           ...baseButton,
           type: 'urlAuth',
           text,
-          url: button.url,
-          buttonId: button.buttonId,
+          url: action.url,
+          buttonId: action.buttonId,
         };
       }
 
-      if (button instanceof GramJs.KeyboardButtonCopy) {
+      if (action instanceof GramJs.InlineButtonTypeCopy || action instanceof GramJs.KeyboardButtonCopy) {
         return {
           ...baseButton,
           type: 'copy',
           text,
-          copyText: button.copyText,
+          copyText: action.copyText,
         };
       }
 
@@ -194,7 +197,7 @@ export function buildReplyButtons(
         type: 'unsupported',
         text,
       };
-    }).filter(Boolean);
+    });
   });
 
   if (markup.every((row) => !row.length)) return undefined;

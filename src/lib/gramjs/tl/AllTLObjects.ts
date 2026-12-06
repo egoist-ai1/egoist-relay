@@ -1,6 +1,7 @@
 import { Api } from '.';
+import { buildLegacyConstructors, LAYER } from './apiHelpers';
 
-const tlobjects: Record<number, any> = {};
+const tlobjects: Record<number, any> = buildLegacyConstructors(Api);
 
 for (const tl of Object.values(Api)) {
     if ('CONSTRUCTOR_ID' in tl) {
@@ -12,6 +13,4 @@ for (const tl of Object.values(Api)) {
     }
 }
 
-export const LAYER = 228;
-
-export { tlobjects };
+export { LAYER, tlobjects };

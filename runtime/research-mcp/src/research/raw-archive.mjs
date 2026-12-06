@@ -40,7 +40,7 @@ export function createRawArchive({ directory, maxSegmentBytes = SEGMENT_BYTES, s
       else if (size < committed) damaged = true;
     }
     const position = damaged ? (await handle.stat()).size : committed;
-    return { seq, name, handle, committed: position, pos: position, damaged };
+    return { seq, name, handle, committed: position, pos: position, damaged, hash: position === 0 ? createHash('sha256') : null, pendingBuffer: null };
   }
 
   return {
@@ -71,7 +71,7 @@ export function createRawArchive({ directory, maxSegmentBytes = SEGMENT_BYTES, s
       if (current.pos > 0 && current.pos + total > maxSegmentBytes) {
         await current.handle.sync();
         const file = path.join(directory, provider, current.name);
-        rotated.push({ provider, seq: current.seq, name: current.name, bytes: current.pos, sha256: await fileSha(file) });
+        rotated.push({ provider, seq: current.seq, name: current.name, bytes: current.pos, sha256: current.hash && !current.pendingBuffer ? current.hash.digest('hex') : await fileSha(file) });
         await current.handle.close();
         current = await openCurrent(provider, current.seq + 1, 0, true);
         state.set(provider, current);
@@ -90,15 +90,23 @@ export function createRawArchive({ directory, maxSegmentBytes = SEGMENT_BYTES, s
         await this.rollback(provider).catch(() => {});
         throw error;
       }
+      current.pendingBuffer = buffer;
       current.pos += buffer.length;
       return { locators, rotated, tail: { seq: current.seq, name: current.name, bytes: current.pos } };
     },
     /** Транзакция SQLite зафиксирована: подтверждённая длина сегмента догоняет записанную. */
-    commit(provider) { const current = state.get(provider); if (current) current.committed = current.pos; },
+    commit(provider) {
+      const current = state.get(provider);
+      if (!current) return;
+      if (current.hash && current.pendingBuffer) current.hash.update(current.pendingBuffer);
+      current.pendingBuffer = null;
+      current.committed = current.pos;
+    },
     /** Транзакция не удалась: отбрасываем записанное сверх подтверждённого. */
     async rollback(provider) {
       const current = state.get(provider);
       if (!current) return;
+      current.pendingBuffer = null;
       current.pos = current.committed;
       await current.handle.truncate(current.committed);
     },

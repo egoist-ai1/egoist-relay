@@ -477,6 +477,11 @@ export type GlobalState = {
   };
 
   transcriptions: Record<string, ApiTranscription>;
+  audioTranscriptionTrial?: {
+    userId: string;
+    remaining: number;
+    resetAt: number;
+  };
   trustedBotIds: string[];
 
   serviceNotifications: ServiceNotification[];

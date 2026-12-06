@@ -1,3 +1,5 @@
+import { setTelegramCdnEndpoint } from '../../../lib/gramjs/extensions/PromisedWebSockets';
+
 import type {
   ApiInitialArgs,
   ApiOnProgress,
@@ -14,11 +16,14 @@ import * as methods from './index';
 
 export function initApi(_onUpdate: OnApiUpdate, initialArgs: ApiInitialArgs, initialLocalDb?: LocalDb) {
   initUpdateEmitter(_onUpdate);
+  setTelegramCdnEndpoint(initialArgs.cdnWsEndpoint);
 
   if (initialLocalDb) updateFullLocalDb(initialLocalDb);
 
-  const connectDeferred = new Deferred<void>();
-  initClient(initialArgs, () => connectDeferred.resolve());
+  const connectDeferred = new Deferred<boolean>();
+  initClient(initialArgs, () => connectDeferred.resolve(true)).then((result) => {
+    if (result === 'apiIdRejected') connectDeferred.resolve(false);
+  }, connectDeferred.reject);
   return connectDeferred.promise;
 }
 

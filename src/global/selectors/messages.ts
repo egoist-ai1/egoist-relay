@@ -32,7 +32,7 @@ import { IS_TRANSLATION_SUPPORTED } from '../../util/browser/windowEnvironment';
 import { isUserId } from '../../util/entities/ids';
 import { getCurrentTabId } from '../../util/establishMultitabRole';
 import { getMessageKey, isLocalMessageId } from '../../util/keys/messageKey';
-import { parseTranslationCacheKey } from '../../util/keys/translationKey';
+import { getTranslationCacheKey, parseTranslationCacheKey } from '../../util/keys/translationKey';
 import { isIpRevealingMedia } from '../../util/media/ipRevealingMedia';
 import { MEMO_EMPTY_ARRAY } from '../../util/memo';
 import { getServerTime } from '../../util/serverTime';
@@ -80,6 +80,7 @@ import {
   selectIsChatWithBot,
   selectIsChatWithSelf,
   selectRequestedChatTranslationLanguage,
+  selectRequestedChatTranslationTone,
 } from './chats';
 import { selectCurrentLimit } from './limits';
 import { selectMessageDownloadableMedia } from './media';
@@ -1453,19 +1454,24 @@ export function selectMessageTranslations<T extends GlobalState>(
 export function selectRequestedMessageTranslationLanguage<T extends GlobalState>(
   global: T, chatId: string, messageId: number, ...[tabId = getCurrentTabId()]: TabArgs<T>
 ): string | undefined {
+  const chatLanguage = selectRequestedChatTranslationLanguage(global, chatId);
+  if (chatLanguage) {
+    const tone = selectRequestedChatTranslationTone(global, chatId, tabId);
+    return getTranslationCacheKey(chatLanguage, tone);
+  }
+
   const requestedInChat = selectTabState(global, tabId).requestedTranslations.byChatId[chatId];
-  return requestedInChat?.toLanguage || requestedInChat?.manualMessages?.[messageId];
+  return requestedInChat?.manualMessages?.[messageId];
 }
 
 export function selectRequestedMessageTranslationTone<T extends GlobalState>(
   global: T, chatId: string, messageId: number, ...[tabId = getCurrentTabId()]: TabArgs<T>
 ): TranslationTone | undefined {
-  const requestedInChat = selectTabState(global, tabId).requestedTranslations.byChatId[chatId];
-
-  if (requestedInChat?.toLanguage) {
-    return requestedInChat.tone || 'neutral';
+  if (selectRequestedChatTranslationLanguage(global, chatId)) {
+    return selectRequestedChatTranslationTone(global, chatId, tabId);
   }
 
+  const requestedInChat = selectTabState(global, tabId).requestedTranslations.byChatId[chatId];
   const cacheKey = requestedInChat?.manualMessages?.[messageId];
   if (!cacheKey) return undefined;
 
@@ -1532,7 +1538,7 @@ function сheckMessageSendingDenied(message: ApiMessage, options: IAllowedAttach
 }
 
 export function selectCanTranslateMessage<T extends GlobalState>(
-  global: T, message: ApiMessage, detectedLanguage?: string, ...[tabId = getCurrentTabId()]: TabArgs<T>
+  global: T, message: ApiMessage, detectedLanguage?: string,
 ) {
   const { canTranslate: isTranslationEnabled = true, doNotTranslate = [] } = global.settings.byKey;
 
@@ -1541,7 +1547,7 @@ export function selectCanTranslateMessage<T extends GlobalState>(
   const isTranslatable = isMessageTranslatable(message, true);
 
   // Separate translations are disabled when chat translation enabled
-  const chatRequestedLanguage = selectRequestedChatTranslationLanguage(global, message.chatId, tabId);
+  const chatRequestedLanguage = selectRequestedChatTranslationLanguage(global, message.chatId);
 
   return IS_TRANSLATION_SUPPORTED && Boolean(isTranslationEnabled) && canTranslateLanguage && isTranslatable
     && !chatRequestedLanguage;

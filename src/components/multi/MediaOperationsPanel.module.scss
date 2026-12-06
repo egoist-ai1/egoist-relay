@@ -35,9 +35,12 @@
 
 .heading {
   margin: 0;
+
+  font-family: var(--font-family-display);
   font-size: 1rem;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-normal);
   line-height: 1.4;
+  letter-spacing: -0.02em;
 }
 
 .actionButton, .tabButton {
@@ -178,7 +181,7 @@
 }
 
 .separator {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .stage {
@@ -278,7 +281,7 @@
   padding: 0.875rem 1.125rem;
   border-top: 0.0625rem solid var(--relay-shell-border);
 
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.6;
   color: var(--relay-shell-muted);
 }

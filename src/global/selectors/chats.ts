@@ -22,6 +22,7 @@ import {
   isUserRightBanned,
 } from '../helpers';
 import { selectActiveRestrictionReasons } from './messages';
+import { selectTranslationLanguage } from './settings';
 import { selectTabState } from './tabs';
 import {
   selectBot, selectIsCurrentUserPremium, selectUser, selectUserFullInfo,
@@ -287,29 +288,32 @@ export function selectShouldDetectChatLanguage<T extends GlobalState>(
 }
 
 export function selectCanTranslateChat<T extends GlobalState>(
-  global: T, chatId: string, ...[tabId = getCurrentTabId()]: TabArgs<T>
+  global: T, chatId: string,
 ) {
-  const chat = selectChat(global, chatId);
-  if (!chat) return false;
+  return selectShouldDetectChatLanguage(global, chatId);
+}
 
-  const requestedTranslation = selectRequestedChatTranslationLanguage(global, chatId, tabId);
-  if (requestedTranslation) return true; // Prevent translation dropping on reevaluation
-
-  const isLanguageDetectable = selectShouldDetectChatLanguage(global, chatId);
-  const detectedLanguage = chat.detectedLanguage;
-
-  const { doNotTranslate } = global.settings.byKey;
-
-  return Boolean(isLanguageDetectable && detectedLanguage && !doNotTranslate.includes(detectedLanguage));
+export function selectChatTranslationLanguagePreference<T extends GlobalState>(
+  global: T, chatId: string,
+) {
+  return global.settings.byKey.chatTranslationById?.[chatId]?.language || selectTranslationLanguage(global);
 }
 
 export function selectRequestedChatTranslationLanguage<T extends GlobalState>(
   global: T, chatId: string,
-  ...[tabId = getCurrentTabId()]: TabArgs<T>
 ) {
-  const { requestedTranslations } = selectTabState(global, tabId);
+  if (!selectCanTranslateChat(global, chatId)) return undefined;
 
-  return requestedTranslations.byChatId[chatId]?.toLanguage;
+  const { chatTranslationById, doNotTranslate } = global.settings.byKey;
+  const preference = chatTranslationById?.[chatId];
+  if (preference) return preference.isEnabled ? preference.language : undefined;
+
+  const chat = selectChat(global, chatId)!;
+  const { detectedLanguage } = chat;
+  if (!chat.hasAutoTranslation || selectPeerFullInfo(global, chatId)?.isTranslationDisabled
+    || (detectedLanguage && doNotTranslate.includes(detectedLanguage))) return undefined;
+
+  return selectTranslationLanguage(global);
 }
 
 export function selectRequestedChatTranslationTone<T extends GlobalState>(

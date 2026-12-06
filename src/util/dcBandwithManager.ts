@@ -2,13 +2,16 @@ import { DEBUG } from '../config';
 
 import Deferred from './Deferred';
 
-const MAX_CONCURRENT_CONNECTIONS = 3;
-const MAX_CONCURRENT_CONNECTIONS_PREMIUM = 6;
+const MAX_CONCURRENT_CONNECTIONS = 4;
+const MAX_CONCURRENT_CONNECTIONS_PREMIUM = 8;
 
 const MAX_ACTIVE_REQUEST_SIZE = 9 * 1024 * 1024;
 const MAX_ACTIVE_REQUEST_SIZE_PREMIUM = 20 * 1024 * 1024;
 
-const FOREMAN_MAX_HEAP_SIZE = MAX_ACTIVE_REQUEST_SIZE_PREMIUM / MAX_CONCURRENT_CONNECTIONS_PREMIUM;
+// Порог размера для выделенной быстрой полосы превью, аватаров и стикеров без блокировки крупными файлами
+const FAST_LANE_MAX_BYTES = 256 * 1024;
+
+const FOREMAN_MAX_HEAP_SIZE = MAX_ACTIVE_REQUEST_SIZE_PREMIUM / 6;
 
 interface QueuedRequest {
   deferred: Deferred;
@@ -114,7 +117,6 @@ class DcBandwidthManager {
     if (!Number.isFinite(requestSize) || requestSize <= 0 || requestSize > FOREMAN_MAX_HEAP_SIZE) {
       throw new Error('Invalid bandwidth request size');
     }
-    // Check if adding this request would exceed the dcId size limit
     if (this.activeRequestSize + requestSize > this.maxActiveSize) {
       const deferred = new Deferred();
       const queuedRequest = { deferred, requestSize };
@@ -124,14 +126,13 @@ class DcBandwidthManager {
         this.queuedRequests.push(queuedRequest);
       }
       await deferred.promise;
-      // After being dequeued, select and request a foreman
-      const foremanIndex = this.getFreeForemanIndex(requestSize);
+      const foremanIndex = this.getFreeForemanIndex(requestSize, isPriority);
       const foreman = this.foremans[foremanIndex];
       await foreman.requestWorker(requestSize, isPriority);
       return foremanIndex;
     }
 
-    const foremanIndex = this.getFreeForemanIndex(requestSize);
+    const foremanIndex = this.getFreeForemanIndex(requestSize, isPriority);
     const foreman = this.foremans[foremanIndex];
     this.activeRequestSize += requestSize;
     await foreman.requestWorker(requestSize, isPriority);
@@ -147,17 +148,21 @@ class DcBandwidthManager {
   }
 
   private processQueue() {
-    while (true) {
-      const queuedRequest = this.priorityQueuedRequests[0] || this.queuedRequests[0];
-      if (!queuedRequest) {
+    while (this.priorityQueuedRequests.length) {
+      const head = this.priorityQueuedRequests[0];
+      if (this.activeRequestSize + head.requestSize > this.maxActiveSize) {
+        break;
+      }
+      const request = this.priorityQueuedRequests.shift()!;
+      this.activeRequestSize += request.requestSize;
+      request.deferred.resolve();
+    }
+    while (this.queuedRequests.length) {
+      const head = this.queuedRequests[0];
+      if (this.activeRequestSize + head.requestSize > this.maxActiveSize) {
         return;
       }
-
-      if (this.activeRequestSize + queuedRequest.requestSize > this.maxActiveSize) {
-        return;
-      }
-
-      const request = (this.priorityQueuedRequests.shift() || this.queuedRequests.shift())!;
+      const request = this.queuedRequests.shift()!;
       this.activeRequestSize += request.requestSize;
       request.deferred.resolve();
     }
@@ -165,22 +170,30 @@ class DcBandwidthManager {
 
   private lastForemanIndex = 0;
 
-  private getFreeForemanIndex(requestSize: number): number {
-    // Round-robin worker distribution across all parallel TCP connections for maximum download speed
-    for (let offset = 0; offset < this.maxConnections; offset++) {
-      const idx = (this.lastForemanIndex + offset) % this.maxConnections;
+  private getFreeForemanIndex(requestSize: number, isPriority = false): number {
+    const isFastLane = isPriority && requestSize <= FAST_LANE_MAX_BYTES && this.maxConnections >= 4;
+    if (isFastLane) {
+      const reservedIndex = this.maxConnections - 1;
+      if (this.foremans[reservedIndex].canAccept(requestSize)) {
+        return reservedIndex;
+      }
+    }
+
+    // Обычные крупные загрузки распределяем по основным соединениям, оставляя 1 слот под быструю полосу
+    const bulkCount = !isPriority && this.maxConnections >= 4 ? this.maxConnections - 1 : this.maxConnections;
+    for (let offset = 0; offset < bulkCount; offset++) {
+      const idx = (this.lastForemanIndex + offset) % bulkCount;
       const foreman = this.foremans[idx];
       if (foreman.canAccept(requestSize)) {
-        this.lastForemanIndex = (idx + 1) % this.maxConnections;
+        this.lastForemanIndex = (idx + 1) % bulkCount;
         return idx;
       }
     }
 
-    // If all connections currently have active load, select the connection with the least total load
     let minTotalHeapSize = Infinity;
     let minHeapForemanIndex = 0;
 
-    for (let i = 0; i < this.maxConnections; i++) {
+    for (let i = 0; i < bulkCount; i++) {
       const foreman = this.foremans[i];
       const totalHeapSize = foreman.activeRequestHeapSize + foreman.queuedRequestHeapSize;
       if (totalHeapSize < minTotalHeapSize) {
@@ -189,7 +202,7 @@ class DcBandwidthManager {
       }
     }
 
-    this.lastForemanIndex = (minHeapForemanIndex + 1) % this.maxConnections;
+    this.lastForemanIndex = (minHeapForemanIndex + 1) % bulkCount;
     return minHeapForemanIndex;
   }
 

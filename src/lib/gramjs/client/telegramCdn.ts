@@ -10,7 +10,7 @@ import { readBigIntFromBuffer, sha1 } from '../Helpers';
 import { LAYER } from '../tl/AllTLObjects';
 
 const CONNECTION_TIMEOUT = 12_000;
-const IDLE_TIMEOUT = 30_000;
+const IDLE_TIMEOUT = 120_000;
 type CdnSender = { sender: MTProtoSender; expires?: ReturnType<typeof setTimeout> };
 const sessions = new WeakMap<TelegramClient, Map<number, Promise<CdnSender>>>();
 

@@ -33,6 +33,8 @@ type OwnProps = {
   foldersDispatch: FolderEditDispatch;
   isForumPanelOpen?: boolean;
   isFoldersSidebarShown?: boolean;
+  hasActiveStories: boolean;
+  onCreateStory?: NoneToVoidFunction;
 };
 
 type StateProps = {
@@ -73,6 +75,8 @@ const ChatFolders = ({
   archiveSettings,
   isStoryRibbonShown,
   isFoldersSidebarShown,
+  hasActiveStories,
+  onCreateStory,
 }: OwnProps & StateProps) => {
   const {
     loadChatFolders,
@@ -95,7 +99,7 @@ const ChatFolders = ({
     updateScrollState(activeList ?? undefined);
   }, [activeChatFolder, updateScrollState]);
 
-  const isRibbonOpen = isStoryRibbonShown !== false;
+  const isRibbonOpen = hasActiveStories && isStoryRibbonShown !== false;
   const {
     ref,
     shouldRender: shouldRenderStoryRibbon,
@@ -246,7 +250,7 @@ const ChatFolders = ({
         canDisplayArchive={(hasArchivedChats || hasArchivedStories) && !archiveSettings.isHidden}
         archiveSettings={archiveSettings}
         isFoldersSidebarShown={isFoldersSidebarShown}
-        isStoryRibbonShown={isRibbonOpen}
+        isStoryRibbonShown={hasActiveStories ? isRibbonOpen : undefined}
         withTags
         onScroll={handleScroll}
       />
@@ -255,17 +259,18 @@ const ChatFolders = ({
 
   const hasFolders = folderTabs && folderTabs.length > 1;
   const shouldRenderFolders = hasFolders && !isFoldersSidebarShown;
+  const hasStoryRibbon = hasActiveStories && shouldRenderStoryRibbon;
 
   return (
     <div
       ref={ref}
       className={buildClassName(
         'ChatFolders',
-        shouldRenderStoryRibbon && 'with-story-ribbon',
+        hasStoryRibbon && 'with-story-ribbon',
         isFoldersSidebarShown && 'ChatFolders--tabs-sidebar-shown',
       )}
     >
-      {shouldRenderStoryRibbon && <StoryRibbon isClosing={isStoryRibbonClosing} />}
+      {hasStoryRibbon && <StoryRibbon isClosing={isStoryRibbonClosing} onCreateStory={onCreateStory} />}
       <div className={buildClassName(
         'ChatFolders-content',
         shouldRenderFolders && 'with-tabs',

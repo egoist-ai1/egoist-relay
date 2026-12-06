@@ -52,9 +52,6 @@ try {
       licenseFile: 'runtime/NODE-LICENSE.txt', state: 'exact upstream source location recorded; not vendored' },
     { name: 'yt-dlp', version: '2026.08.19', sourceArchive: 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp.tar.gz',
       licenseFile: 'runtime/YT-DLP-THIRD-PARTY-LICENSES.txt', state: 'exact upstream source location recorded; standalone dependencies not vendored' },
-    { name: 'whisper.cpp', version: '1.9.4', commit: '927cfce34f31707e17f2bff35c349632fb9e2c3a',
-      sourceArchive: 'https://github.com/ggml-org/whisper.cpp/archive/927cfce34f31707e17f2bff35c349632fb9e2c3a.tar.gz',
-      licenseFile: 'runtime/transcription/WHISPER-LICENSE.txt', state: 'exact upstream source location recorded; UTF-8 binary manifest derivation documented in runtime provenance' },
     { name: 'FFmpeg', version: '9.0.2 Gyan essentials build', licenseFile: 'runtime/media/FFMPEG-LICENSE.txt',
       state: 'BLOCKED: exact build dependency sources and build inputs not delivered' },
   ];

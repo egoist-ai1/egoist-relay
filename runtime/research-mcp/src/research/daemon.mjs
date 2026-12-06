@@ -11,6 +11,7 @@ import { createOrchestrator } from './orchestrator.mjs';
 import { createAudit } from './audit.mjs';
 import { createAccountAlias, OrchError } from './orch-core.mjs';
 import { assertReadAllowed, loadPolicy } from './policy.mjs';
+import { createStickerPack } from './sticker-pack.mjs';
 
 const PROVIDERS = ['telegram', 'x', 'instagram'];
 let stage = 'configuration';
@@ -58,6 +59,7 @@ async function main() {
   stage = 'orchestrator_storage';
   try { orchestrator = await createOrchestrator({ stateRoot: config.stateRoot, outputRoot: config.outputRoot, workspaceRoot: config.workspaceRoot, providers: stepProviders, policy, audit, accountAlias, autostart: false }); }
   catch (error) { await broker.close(); throw error; }
+  const stickerPack = createStickerPack({ stateRoot: config.stateRoot, relayExecutablePath: config.relayExecutablePath, getPolicy: orchestrator.getPolicy, bridge, gate: gates.telegram });
   let listener;
   let policyWatcher;
   let policyRev = 0;
@@ -95,7 +97,7 @@ async function main() {
     await refreshPolicy();
     orchestrator.scheduler.start();
     stage = 'named_pipe';
-    listener = await listenResearchDaemon({ broker, orchestrator, audit, pipePath: config.pipePath, token, sourceHash, onShutdown: close });
+    listener = await listenResearchDaemon({ broker, orchestrator, stickerPack, audit, pipePath: config.pipePath, token, sourceHash, onShutdown: close });
   } catch (error) { policyWatcher?.close(); await orchestrator.close(); await broker.close(); audit.close(); throw error; }
   await unlink(join(config.stateRoot, 'daemon-last-error.json')).catch(() => {});
   process.once('SIGINT', () => { void close().catch(() => { process.exitCode = 1; }); });

@@ -133,7 +133,7 @@ function getMessagesForCopy(global: GlobalState, messageList: MessageList, messa
 }
 
 function selectMessageCopyText(global: GlobalState, message: ApiMessage, tabId: number): ApiFormattedText | undefined {
-  const chatLanguage = selectRequestedChatTranslationLanguage(global, message.chatId, tabId);
+  const chatLanguage = selectRequestedChatTranslationLanguage(global, message.chatId);
   const messageLanguage = selectRequestedMessageTranslationLanguage(global, message.chatId, message.id, tabId);
   const cacheKey = chatLanguage
     ? getTranslationCacheKey(chatLanguage, selectRequestedChatTranslationTone(global, message.chatId, tabId))

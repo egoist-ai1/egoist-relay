@@ -1,6 +1,6 @@
 import type { FC } from '../../../lib/teact/teact';
 import {
-  memo, useEffect, useMemo,
+  memo, useContextSignal, useEffect, useMemo,
 } from '../../../lib/teact/teact';
 import { getActions, withGlobal } from '../../../global';
 
@@ -24,6 +24,8 @@ import { IS_APP, IS_MAC_OS } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
 import captureEscKeyListener from '../../../util/captureEscKeyListener';
 import { formatDateToString } from '../../../util/dates/oldDateFormat';
+import { CHANNEL_FEED_HEADER_ID, ChannelFeedEntryContext } from '../../main/feed/channelFeedNavigation';
+import { getChannelFeedStrings } from '../../main/feed/channelFeedStrings';
 
 import useAppLayout from '../../../hooks/useAppLayout';
 import useConnectionStatus from '../../../hooks/useConnectionStatus';
@@ -52,8 +54,10 @@ type OwnProps = {
   isClosingSearch?: boolean;
   shouldSkipTransition?: boolean;
   isFoldersSidebarShown?: boolean;
+  hasActiveStories: boolean;
   onSearchQuery: (query: string) => void;
   onReset: NoneToVoidFunction;
+  onCreateStory?: NoneToVoidFunction;
 };
 
 type StateProps = {
@@ -104,8 +108,10 @@ const LeftMainHeader = ({
   isForumPanelOpen,
   activeChatFolder,
   orderedFolderIds,
+  hasActiveStories,
   onSearchQuery,
   onReset,
+  onCreateStory,
 }: OwnProps & StateProps) => {
   const {
     setGlobalSearchDate,
@@ -119,6 +125,7 @@ const LeftMainHeader = ({
 
   const oldLang = useOldLang();
   const lang = useLang();
+  const openNews = useContextSignal(ChannelFeedEntryContext)();
   const { isMobile } = useAppLayout();
 
   const areContactsVisible = content === LeftColumnContent.Contacts;
@@ -234,7 +241,9 @@ const LeftMainHeader = ({
     ? lang('SearchFriends')
     : lang('Search');
 
-  const withStoryToggler = !isSearchFocused && !selectedSearchDate && !globalSearchChatId && !areContactsVisible;
+  const withStoryToggler = hasActiveStories
+    && !isSearchFocused && !selectedSearchDate && !globalSearchChatId && !areContactsVisible;
+  const shouldShowCreateStory = hasMenu && !hasActiveStories && !isClosingSearch && onCreateStory;
 
   const searchContent = useMemo(() => {
     return (
@@ -307,6 +316,31 @@ const LeftMainHeader = ({
             canShow={withStoryToggler}
           />
         </SearchInput>
+        {hasMenu && openNews && !isSearchFocused && !isSearchButton && (
+          <Button
+            id={CHANNEL_FEED_HEADER_ID}
+            size="smaller"
+            color="translucent"
+            className="left-header-news-button"
+            noForcedUpperCase
+            onClick={openNews}
+          >
+            {getChannelFeedStrings(lang.code).feed}
+          </Button>
+        )}
+        {shouldShowCreateStory && (
+          <Button
+            id="telegram-create-story"
+            size="smaller"
+            color="translucent"
+            className="left-header-create-story"
+            ariaLabel={lang('StoryRibbonCreate')}
+            iconName="add"
+            noPreventDefault
+            noFastClick
+            onClick={onCreateStory}
+          />
+        )}
         {isCurrentUserPremium && <StatusButton />}
         {hasPasscode && (
           <Button

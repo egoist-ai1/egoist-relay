@@ -16,18 +16,22 @@ import { getTranslationFn } from '../../util/localization';
 import sortChatIds from '../common/helpers/sortChatIds';
 import { buildPaletteIndex, PALETTE_GROUPS, queryPalette } from './commandPalette.index';
 import { buildSavedEntries } from './commandPalette.saved';
+import { buildTelegramBotPaletteEntries } from './telegramBotPalette';
+import { buildTelegramPaletteActions, TELEGRAM_PALETTE_ACTION_ICONS } from './telegramPaletteActions';
 
 import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
 
 import Avatar from '../common/Avatar';
 import Modal from '../ui/Modal';
+import { ServiceIcon } from './AppSidebar';
 
 import styles from './CommandPalette.module.scss';
 
 type OwnProps = {
   isOpen: boolean;
   canOpenTelegram: boolean;
+  canTargetTelegramChat: boolean;
   canOpenNoticeHistory: boolean;
   canOpenLibrary: boolean;
   hiddenApps: AppId[];
@@ -40,22 +44,25 @@ type OwnProps = {
 type Entry = PaletteEntry<PalettePayload>;
 
 const SEARCH_ENTRY_ID = 'telegram-search';
+const FILE_HINT_ID = 'relay-palette-file-hint';
 const APP_IDS: AppId[] = ['telegram', 'x', 'instagram'];
 const APP_SWITCH_KEYS = {
   telegram: 'RelaySwitchTelegram', x: 'RelaySwitchX', instagram: 'RelaySwitchInstagram',
 } as const;
 const APP_TITLE_KEYS = { telegram: 'RelayTelegramTitle', x: 'RelayXTitle', instagram: 'RelayInstagramTitle' } as const;
+const APP_ALIASES: Record<AppId, string[]> = {
+  telegram: ['телеграм'], x: ['twitter', 'твиттер', 'икс', 'х'], instagram: ['инстаграм', 'инста'],
+};
 const GROUP_TITLE_KEYS: Record<PaletteGroup, 'RelayPaletteGroupActions' | 'RelayPaletteGroupTelegram'
   | 'RelayPaletteGroupSaved'> = {
   actions: 'RelayPaletteGroupActions', telegram: 'RelayPaletteGroupTelegram', saved: 'RelayPaletteGroupSaved',
 };
-const ACTION_ICONS: Record<PalettePayload['type'], string> = {
-  app: 'arrow-right',
+const ACTION_ICONS: Record<Exclude<PalettePayload['type'], 'app' | 'chat' | 'telegramAction'>, string> = {
   operations: 'download',
   relaySettings: 'settings',
   noticeHistory: 'notifications-filled',
   telegramSettings: 'settings',
-  chat: 'arrow-right',
+  telegramBotAction: 'bot-commands-filled',
   libraryFile: 'document',
   libraryLink: 'link',
   telegramSearch: 'search',
@@ -99,7 +106,7 @@ function buildTelegramEntries(): Entry[] {
 }
 
 const CommandPalette = ({
-  isOpen, canOpenTelegram, canOpenNoticeHistory, canOpenLibrary, hiddenApps, sleepingApps,
+  isOpen, canOpenTelegram, canTargetTelegramChat, canOpenNoticeHistory, canOpenLibrary, hiddenApps, sleepingApps,
   onClose, onCloseAnimationEnd, onRun,
 }: OwnProps) => {
   const lang = useLang();
@@ -133,9 +140,9 @@ const CommandPalette = ({
       ...APP_IDS.filter((app) => !hiddenApps.includes(app)).map((app): Entry => ({
         id: `app:${app}`,
         group: 'actions',
-        title: lang(APP_SWITCH_KEYS[app]),
+        title: lang(APP_TITLE_KEYS[app]),
         subtitle: sleepingApps.includes(app) ? lang('RelayServiceSleeping') : undefined,
-        keywords: [lang(APP_TITLE_KEYS[app])],
+        keywords: [lang(APP_SWITCH_KEYS[app]), ...APP_ALIASES[app]],
         payload: { type: 'app', app },
       })),
       {
@@ -173,6 +180,8 @@ const CommandPalette = ({
           ],
           payload: { type: 'telegramSettings', screen: SettingsScreens.Performance },
         },
+        ...buildTelegramPaletteActions(lang, getGlobal(), canTargetTelegramChat),
+        ...buildTelegramBotPaletteEntries(lang),
       );
     }
     const saved = canOpenLibrary ? buildSavedEntries(savedEntries, {
@@ -181,7 +190,10 @@ const CommandPalette = ({
     }) : [];
     const telegramEntries = canOpenTelegram ? buildTelegramEntries() : [];
     return buildPaletteIndex<PalettePayload>([...actions, ...telegramEntries, ...saved]);
-  }, [isOpen, canOpenTelegram, canOpenNoticeHistory, canOpenLibrary, hiddenApps, sleepingApps, savedEntries, lang]);
+  }, [
+    isOpen, canOpenTelegram, canTargetTelegramChat, canOpenNoticeHistory, canOpenLibrary,
+    hiddenApps, sleepingApps, savedEntries, lang,
+  ]);
 
   const trimmedQuery = query.trim();
   const results = useMemo(() => {
@@ -253,8 +265,16 @@ const CommandPalette = ({
   })).filter(({ items }) => items.length > 0);
 
   const activeId = results[activeIndex] ? `relay-palette-option-${activeIndex}` : undefined;
+  const hasSelectedFile = results[activeIndex]?.payload.type === 'libraryFile';
 
   function renderLeading(entry: Entry) {
+    if (entry.payload.type === 'app') {
+      return (
+        <span className={styles.glyph}>
+          <ServiceIcon app={entry.payload.app} className={styles.serviceGlyph} />
+        </span>
+      );
+    }
     if (entry.payload.type === 'chat') {
       const peer = selectPeer(getGlobal(), entry.payload.id);
       return (
@@ -265,9 +285,11 @@ const CommandPalette = ({
         />
       );
     }
+    const icon = entry.payload.type === 'telegramAction'
+      ? TELEGRAM_PALETTE_ACTION_ICONS[entry.payload.action.kind] : ACTION_ICONS[entry.payload.type];
     return (
       <i
-        className={buildClassName('icon', `icon-${ACTION_ICONS[entry.payload.type]}`, styles.glyph)}
+        className={buildClassName('icon', `icon-${icon}`, styles.glyph)}
         aria-hidden="true"
       />
     );
@@ -312,7 +334,11 @@ const CommandPalette = ({
       >
         {sections.map(({ group, items }) => (
           <div key={group} role="group" aria-labelledby={`relay-palette-group-${group}`}>
-            <div id={`relay-palette-group-${group}`} className={styles.groupTitle} role="presentation">
+            <div
+              id={`relay-palette-group-${group}`}
+              className={sections.length === 1 ? 'visually-hidden' : styles.groupTitle}
+              role="presentation"
+            >
               {lang(GROUP_TITLE_KEYS[group])}
             </div>
             {items.map(({ entry, position }) => (
@@ -322,6 +348,8 @@ const CommandPalette = ({
                 className={buildClassName(styles.option, position === activeIndex && styles.active)}
                 role="option"
                 aria-selected={position === activeIndex}
+                aria-keyshortcuts={entry.payload.type === 'libraryFile' ? 'Shift+Enter' : undefined}
+                aria-describedby={position === activeIndex && hasSelectedFile ? FILE_HINT_ID : undefined}
                 onMouseMove={() => setActiveIndex(position)}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => runEntry(entry, false)}
@@ -331,13 +359,33 @@ const CommandPalette = ({
                   <span className={styles.title}>{entry.title}</span>
                   {entry.subtitle && <span className={styles.subtitle}>{entry.subtitle}</span>}
                 </span>
+                {position === activeIndex && (
+                  <svg
+                    className={styles.selectionMark}
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M17 4v6a2 2 0 0 1-2 2H4m0 0 4-4m-4 4 4 4" />
+                  </svg>
+                )}
               </div>
             ))}
           </div>
         ))}
         {Boolean(trimmedQuery) && !matchCount && <div className={styles.empty}>{emptyLabel}</div>}
       </div>
-      <div className={styles.footer}>{lang('RelayPaletteHint')}</div>
+      {hasSelectedFile && (
+        <div id={FILE_HINT_ID} className={styles.fileHint}>
+          <kbd className={styles.shortcut}>Shift+Enter</kbd>
+          {lang('RelayOperationReveal')}
+        </div>
+      )}
       <div className="visually-hidden" role="status" aria-live="polite">
         {trimmedQuery ? lang('RelayPaletteResultsCount', { count: matchCount }) : undefined}
       </div>

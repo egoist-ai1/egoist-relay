@@ -20,7 +20,7 @@ import {
 } from '../../types';
 
 import { ANIMATION_END_DELAY } from '../../config';
-import { requestMutation } from '../../lib/fasterdom/fasterdom';
+import { requestMutation, requestNextMutation } from '../../lib/fasterdom/fasterdom';
 import {
   getMediaSearchType,
   getMessageContentIds,
@@ -306,7 +306,11 @@ const MediaViewer = ({
     shouldLandInMediaEditor,
   ]);
 
-  const handleClose = useLastCallback(() => closeMediaViewer());
+  const returnFocusIdRef = useRef<string>();
+  const handleClose = useLastCallback(() => {
+    returnFocusIdRef.current = pageMedia?.returnFocusId;
+    closeMediaViewer();
+  });
   const handleEsc = useLastCallback((event: KeyboardEvent) => {
     event.preventDefault();
 
@@ -328,17 +332,26 @@ const MediaViewer = ({
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
 
     if (shouldKeepDialogOpen) {
-      if (!dialog.open) {
+      if (dialog && !dialog.open) {
         dialog.showModal();
       }
       return;
     }
 
-    if (dialog.open) {
+    if (dialog?.open) {
       dialog.close();
+    }
+    const returnFocusId = returnFocusIdRef.current;
+    returnFocusIdRef.current = undefined;
+    if (returnFocusId) {
+      requestNextMutation(() => {
+        const source = document.getElementById(returnFocusId);
+        if (source && !source.closest('[hidden], [inert]')) {
+          source.focus({ preventScroll: true });
+        }
+      });
     }
   }, [shouldKeepDialogOpen]);
 

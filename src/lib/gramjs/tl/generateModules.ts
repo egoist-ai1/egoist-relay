@@ -56,6 +56,7 @@ function main() {
 
     generateSchema('./static/api.tl', './apiTl.ts', !FULL_SCHEMA ? './static/api.json' : undefined);
     generateSchema('./static/schema.tl', './schemaTl.ts', !FULL_SCHEMA ? './static/schema.json' : undefined);
+    generateSchema('./static/legacy.tl', './legacyTl.ts');
 }
 
 function stripTl(tl: string) {

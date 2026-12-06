@@ -1,5 +1,5 @@
 import { Api as GramJs } from '../../../lib/gramjs';
-import { RPCError } from '../../../lib/gramjs/errors';
+import { FloodWaitError, RPCError, TimedOutError } from '../../../lib/gramjs/errors';
 import { generateRandomBigInt } from '../../../lib/gramjs/Helpers';
 
 import type {
@@ -28,6 +28,7 @@ import type {
   ApiOnProgress,
   ApiPeer,
   ApiReaction,
+  ApiRichMessage,
   ApiSearchPostsFlood,
   ApiSendMessageAction,
   ApiSticker,
@@ -36,6 +37,7 @@ import type {
   ApiUser,
   ApiUserStatus,
   ApiVideo,
+  ApiWallpaper,
   ApiWebPage,
   MediaContent,
 } from '../../types';
@@ -72,6 +74,7 @@ import {
 } from '../apiBuilders/common';
 import { buildApiTopicWithState } from '../apiBuilders/forums';
 import {
+  buildApiRichMessage,
   buildMessageMediaContent, buildMessagePollFromMedia, buildMessageTextContent,
   buildWebPage,
   buildWebPageFromMedia,
@@ -135,12 +138,10 @@ const FAST_SEND_TIMEOUT = 1000;
 const UNKNOWN_SEND_ERROR = 'UNKNOWN';
 const INPUT_WAVEFORM_LENGTH = 63;
 
-type TranslateTextParams = ({
-  text: ApiFormattedText[];
-} | {
-  chat: ApiChat;
-  messageIds: number[];
-}) & {
+type TranslateTextParams = {
+  chat?: ApiChat;
+  messageIds?: number[];
+  texts?: ApiFormattedText[];
   toLanguageCode: string;
   tone?: TranslationTone;
 };
@@ -2868,74 +2869,122 @@ export async function transcribeAudio({
 }: {
   chat: ApiChat; messageId: number;
 }) {
-  const result = await invokeRequest(new GramJs.messages.TranscribeAudio({
-    msgId: messageId,
-    peer: buildInputPeer(chat.id, chat.accessHash),
-  }));
+  try {
+    const result = await invokeRequest(new GramJs.messages.TranscribeAudio({
+      msgId: messageId,
+      peer: buildInputPeer(chat.id, chat.accessHash),
+    }), { shouldThrow: true });
 
-  if (!result) return undefined;
+    if (!result) return undefined;
 
-  sendApiUpdate({
-    '@type': 'updateTranscribedAudio',
-    isPending: result.pending,
-    transcriptionId: result.transcriptionId.toString(),
-    text: result.text,
-  });
-
-  return result.transcriptionId.toString();
+    return {
+      transcriptionId: result.transcriptionId.toString(),
+      isPending: Boolean(result.pending),
+      text: result.text,
+      trialRemaining: result.trialRemainsNum,
+      trialResetAt: result.trialRemainsUntilDate,
+    };
+  } catch (err) {
+    return { error: buildApiError(err as Error).message };
+  }
 }
 
-export async function translateText(params: TranslateTextParams) {
-  let result;
-  const isMessageTranslation = 'chat' in params;
-  const { toLanguageCode, tone } = params;
-  const apiTone = tone === 'neutral' ? undefined : tone;
-
-  if (isMessageTranslation) {
-    const { chat, messageIds } = params;
-
-    result = await invokeRequest(new GramJs.messages.TranslateText({
-      peer: buildInputPeer(chat.id, chat.accessHash),
-      id: messageIds,
+export async function translateText({
+  chat, messageIds, texts, toLanguageCode, tone,
+}: TranslateTextParams): Promise<{ translations?: ApiFormattedText[]; retryAfter?: number }> {
+  try {
+    const result = await invokeRequest(new GramJs.messages.TranslateText({
+      ...(chat && messageIds ? {
+        peer: buildInputPeer(chat.id, chat.accessHash),
+        id: messageIds,
+      } : {
+        text: texts?.map(buildInputTextWithEntities),
+      }),
       toLang: toLanguageCode,
-      tone: apiTone,
-    }));
-  } else {
-    const { text } = params;
-    result = await invokeRequest(new GramJs.messages.TranslateText({
-      text: text.map((t) => buildInputTextWithEntities(t)),
+      tone: tone === 'neutral' ? undefined : tone,
+    }), { shouldThrow: true, shouldRetryOnTimeout: false });
+    return result ? { translations: result.result.map((text) => buildApiFormattedText(text)) } : { retryAfter: 0 };
+  } catch (err) {
+    if (err instanceof FloodWaitError) return { retryAfter: err.seconds * 1000 };
+    if (err instanceof TimedOutError) return { retryAfter: 0 };
+    if (err instanceof RPCError && err.code < 500) return {};
+    return { retryAfter: 0 };
+  }
+}
+
+export async function translateRichMessages({
+  chat, messageIds, texts, toLanguageCode, tone,
+}: {
+  chat?: ApiChat;
+  messageIds?: number[];
+  texts?: ApiInputRichMessage[];
+  toLanguageCode: string;
+  tone?: TranslationTone;
+}): Promise<{ translations?: (ApiRichMessage | undefined)[]; retryAfter?: number }> {
+  try {
+    const result = await invokeRequest(new GramJs.messages.TranslateRichMessage({
+      ...(chat && messageIds ? {
+        peer: buildInputPeer(chat.id, chat.accessHash),
+        id: messageIds,
+      } : {
+        text: texts?.map(buildInputRichMessage).filter(Boolean),
+      }),
       toLang: toLanguageCode,
-      tone: apiTone,
-    }));
+      tone: tone === 'neutral' ? undefined : tone,
+    }), { shouldThrow: true, shouldRetryOnTimeout: false });
+    return result ? { translations: result.result.map((msg) => buildApiRichMessage(msg)) } : { retryAfter: 0 };
+  } catch (err) {
+    if (err instanceof FloodWaitError) return { retryAfter: err.seconds * 1000 };
+    if (err instanceof TimedOutError) return { retryAfter: 0 };
+    if (err instanceof RPCError && err.code < 500) return {};
+    return { retryAfter: 0 };
+  }
+}
+
+export function setChatWallpaper({
+  chat,
+  wallpaper,
+  forBoth,
+  isRevert,
+}: {
+  chat: ApiChat;
+  wallpaper?: ApiWallpaper;
+  forBoth?: boolean;
+  isRevert?: boolean;
+}) {
+  let inputWallpaper: GramJs.TypeInputWallPaper | undefined;
+  if (wallpaper?.slug && !wallpaper.document) {
+    const numId = Number(wallpaper.slug);
+    inputWallpaper = Number.isFinite(numId)
+      ? new GramJs.InputWallPaperNoFile({ id: BigInt(wallpaper.slug) })
+      : new GramJs.InputWallPaperSlug({ slug: wallpaper.slug });
+  } else if (wallpaper?.slug) {
+    inputWallpaper = new GramJs.InputWallPaperSlug({ slug: wallpaper.slug });
   }
 
-  if (!result) {
-    if (isMessageTranslation) {
-      sendApiUpdate({
-        '@type': 'failedMessageTranslations',
-        chatId: params.chat.id,
-        messageIds: params.messageIds,
-        toLanguageCode: params.toLanguageCode,
-        tone,
-      });
-    }
-    return undefined;
-  }
+  return invokeRequest(new GramJs.messages.SetChatWallPaper({
+    peer: buildInputPeer(chat.id, chat.accessHash),
+    wallpaper: inputWallpaper,
+    forBoth: forBoth || undefined,
+    revert: isRevert || undefined,
+  }), {
+    shouldReturnTrue: true,
+  });
+}
 
-  const formattedText = result.result.map((r) => buildApiFormattedText(r));
-
-  if (isMessageTranslation) {
-    sendApiUpdate({
-      '@type': 'updateMessageTranslations',
-      chatId: params.chat.id,
-      messageIds: params.messageIds,
-      translations: formattedText,
-      toLanguageCode: params.toLanguageCode,
-      tone,
-    });
-  }
-
-  return formattedText;
+export function setChatTheme({
+  chat,
+  emoticon,
+}: {
+  chat: ApiChat;
+  emoticon?: string;
+}) {
+  return invokeRequest(new GramJs.messages.SetChatTheme({
+    peer: buildInputPeer(chat.id, chat.accessHash),
+    theme: emoticon ? new GramJs.InputChatTheme({ emoticon }) : new GramJs.InputChatThemeEmpty(),
+  }), {
+    shouldReturnTrue: true,
+  });
 }
 
 export async function fetchMessageSummary({

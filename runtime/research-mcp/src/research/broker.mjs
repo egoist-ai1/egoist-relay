@@ -3,7 +3,7 @@ import { JobStore, ResearchBrokerError, cloneJSON, inspectOutputFiles, isJobId }
 
 export { ResearchBrokerError } from './job-store.mjs';
 export const RESEARCH_PROVIDERS = Object.freeze(['telegram', 'x', 'instagram']);
-export const RESEARCH_OPERATIONS = Object.freeze(['search', 'read', 'channel_history', 'download', 'discover', 'chat_info', 'chat_export', 'join_chat', 'profile', 'article', 'read_thread', 'transcribe']);
+export const RESEARCH_OPERATIONS = Object.freeze(['search', 'read', 'channel_history', 'download', 'discover', 'chat_info', 'chat_export', 'join_chat', 'profile', 'article', 'read_thread']);
 const STATES = ['queued', 'running', 'rate_limited', 'auth_required', 'completed', 'partial', 'failed', 'cancelled', 'interrupted'];
 const PROVIDER_STATES = ['ready', 'auth_required', 'unavailable', 'rate_limited', 'challenge_required', 'unsupported'];
 const COVERAGE = ['channel', 'account_channels', 'public_channels', 'platform_search', 'profile', 'thread', 'post', 'article', 'membership'];
@@ -114,19 +114,14 @@ export function normalizeRequest(request) {
   const fields = ['search', 'discover'].includes(request.operation) ? ['query', 'channel', 'scope']
     : ['channel_history', 'chat_export', 'chat_info', 'profile', 'join_chat'].includes(request.operation)
       ? ['channel', 'topicId', 'after', 'before', 'includeMedia', 'exportFormats', 'confirmedJoin']
-      : ['url', 'urls', 'includeMedia', ...(request.provider === 'telegram' ? [] : ['includeReplies']), 'exportFormats', ...(request.operation === 'transcribe' ? ['language'] : [])];
+      : ['url', 'urls', 'includeMedia', ...(request.provider === 'telegram' ? [] : ['includeReplies']), 'exportFormats'];
   keys(input, [...common, ...fields]);
   const normalized = {
-    limit: boundedInteger(input.limit ?? (request.operation === 'transcribe' ? 20 : 100), 1, request.operation === 'transcribe' ? 20 : 1000),
+    limit: boundedInteger(input.limit ?? 100, 1, 1000),
     pageSize: boundedInteger(input.pageSize ?? 50, 1, 100),
     deadlineMs: boundedInteger(input.deadlineMs ?? 120000, 1000, 300000),
   };
   normalized.pageSize = Math.min(normalized.pageSize, normalized.limit);
-  if (request.operation === 'transcribe') {
-    normalized.language = input.language ?? 'auto';
-    if (!/^(?:auto|[a-z]{2,3})$/.test(normalized.language)) fail('INVALID_REQUEST', 'Use an available language code or auto.');
-    normalized.includeMedia = true;
-  }
   if (input.cursor !== undefined) normalized.cursor = cursor(input.cursor);
   if (['search', 'discover'].includes(request.operation)) {
     normalized.query = string(input.query, 512).trim();
@@ -152,7 +147,7 @@ export function normalizeRequest(request) {
     if ((input.url !== undefined) === (input.urls !== undefined)) fail('INVALID_REQUEST', 'Specify one URL or one URL list.');
     if (input.url !== undefined) normalized.url = sourceURL(input.url, request.provider);
     else {
-      if (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > (request.operation === 'transcribe' ? 20 : 1000)) fail('INVALID_REQUEST', 'The URL list exceeds the finite operation bound.');
+      if (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > 1000) fail('INVALID_REQUEST', 'The URL list exceeds the finite operation bound.');
       normalized.urls = input.urls.map(value => sourceURL(value, request.provider));
     }
   }
@@ -160,7 +155,6 @@ export function normalizeRequest(request) {
     if (typeof input[name] !== 'boolean') fail('INVALID_REQUEST', 'A collection flag must be a boolean.');
     normalized[name] = input[name];
   }
-  if (request.operation === 'transcribe') normalized.includeMedia = true;
   if (input.exportFormats !== undefined) {
     if (!Array.isArray(input.exportFormats) || input.exportFormats.length < 1 || input.exportFormats.length > 3 ||
         input.exportFormats.some(format => !['jsonl', 'markdown', 'html'].includes(format))) fail('INVALID_REQUEST', 'Export formats are invalid.');
@@ -197,7 +191,9 @@ function validateCompactResult(result, provider, limit) {
 
 function validateStoredJob(job, id) {
   keys(job, ['schemaVersion', 'id', 'provider', 'operation', 'state', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt', 'requestHash', 'idempotencyHash', 'limits', 'result', 'error', 'profileBinding', 'publicOnly'], 'INVALID_STATE');
-  if (job.schemaVersion !== 1 || job.id !== id || !isJobId(id) || !RESEARCH_PROVIDERS.includes(job.provider) || !RESEARCH_OPERATIONS.includes(job.operation) || !STATES.includes(job.state)) fail('INVALID_STATE', 'Persisted research job fields are invalid.');
+  // Старые задания с расшифровками остаются доступными в архиве.
+  const knownOperation = RESEARCH_OPERATIONS.includes(job.operation) || job.operation === 'transcribe';
+  if (job.schemaVersion !== 1 || job.id !== id || !isJobId(id) || !RESEARCH_PROVIDERS.includes(job.provider) || !knownOperation || !STATES.includes(job.state)) fail('INVALID_STATE', 'Persisted research job fields are invalid.');
   for (const field of ['createdAt', 'updatedAt', 'startedAt', 'finishedAt']) {
     if (job[field] !== undefined && (typeof job[field] !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(job[field]) || Number.isNaN(Date.parse(job[field])))) fail('INVALID_STATE', 'A persisted research timestamp is invalid.');
   }

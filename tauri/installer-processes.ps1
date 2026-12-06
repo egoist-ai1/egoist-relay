@@ -40,6 +40,12 @@ function Remove-ReviewedLegacyRuntime([string]$InstallationPath, [string]$Manife
     foreach ($entry in $manifest.files) {
         $relative = [string]$entry.path
         $allowedFile = $relative -cmatch '^runtime/(?:ciadpi\.exe|egoist-tg-proxy\.exe|xray(?:\.exe|-provenance\.json)|telegram/[a-zA-Z0-9._-]+|licenses/(?:(?:BYEDPI|WS|XRAY|XRAY-GO)-LICENSE\.txt|xray-dependencies/[a-zA-Z0-9._@/-]+))$'
+        # Точные имена из установщиков 1.11.12 и 1.11.13. Размер и SHA-256 проверяются ниже.
+        $transcriptionFile = '^runtime/transcription/(?:ggml(?:-base|-cpu-(?:alderlake|cannonlake|cascadelake|haswell|icelake|sandybridge|skylakex|sse42|x64))?\.dll|'+
+            'ggml-(?:small-q5_1|silero-v6\.2\.0)\.bin|(?:MODEL|MSVC-BUILD-TOOLS|MSVC-RUNTIME|VAD|WHISPER)-LICENSE\.txt|'+
+            '(?:msvcp140|vcomp140|vcruntime140(?:_1)?|whisper)\.dll|provenance\.json|whisper-cli\.exe)$'
+        $allowedFile = $allowedFile -or $relative -cmatch $transcriptionFile -or
+            $relative -ceq 'runtime/research-mcp/src/research/transcribe-media.mjs'
         if (-not $allowedFile -or $relative.Contains('\') -or $relative -match '(?:^|/)\.{1,2}(?:/|$)' -or
             $relative.Contains(':') -or $seenPaths.ContainsKey($relative) -or
             [string]$entry.sha256 -cnotmatch '^[a-f0-9]{64}$' -or [long]$entry.bytes -le 0) {

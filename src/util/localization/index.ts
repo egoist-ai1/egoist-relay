@@ -389,8 +389,11 @@ function getString(langKey: LangKey, count: number) {
     loadFallbackPack();
   }
 
-  langPackStringValue ||= initialStrings[langKey];
+  if (!language || /^ru(?:-|$)/i.test(language.langCode)) {
+    langPackStringValue ||= initialStrings[langKey];
+  }
   langPackStringValue ||= fallbackLangPack?.strings[langKey];
+  langPackStringValue ||= initialStrings[langKey];
 
   if (!langPackStringValue || isDeletedLangString(langPackStringValue)) return undefined;
 

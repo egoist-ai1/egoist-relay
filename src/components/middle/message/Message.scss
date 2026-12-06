@@ -686,8 +686,7 @@
       .File:not(.file-is-selected) {
         .message-select-control:not(.group-select) {
           border: 2px solid var(--color-text);
-          background: color-mix(in srgb, var(--color-background) 60%, transparent);
-          backdrop-filter: blur(4px);
+          background: color-mix(in srgb, var(--color-background) 85%, transparent);
           box-shadow: 0 1px 4px var(--color-light-shadow);
 
           &::after {

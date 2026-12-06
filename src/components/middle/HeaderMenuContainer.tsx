@@ -1,6 +1,6 @@
 import type { FC } from '../../lib/teact/teact';
 import {
-  memo, useEffect, useMemo, useState,
+  memo, useEffect, useMemo, useRef, useState,
 } from '../../lib/teact/teact';
 import { getActions, withGlobal } from '../../global';
 
@@ -12,6 +12,7 @@ import type { IconName } from '../../types/icons';
 import { MAIN_THREAD_ID } from '../../api/types';
 
 import { UNMUTE_TIMESTAMP } from '../../config';
+import { requestMeasure } from '../../lib/fasterdom/fasterdom';
 import {
   getCanAddContact,
   getCanDeleteChat,
@@ -30,7 +31,6 @@ import {
   selectCanGift,
   selectCanManage,
   selectCanManageAutoDelete,
-  selectCanTranslateChat,
   selectChat,
   selectChatFullInfo,
   selectChatHistoryTtl,
@@ -47,6 +47,7 @@ import {
   selectUserFullInfo,
 } from '../../global/selectors';
 import { isUserId } from '../../util/entities/ids';
+import focusNoScroll from '../../util/focusNoScroll';
 import { disableScrolling } from '../../util/scrollLock';
 import { buildAutoDeletePeriodOptions, DEFAULT_AUTO_DELETE_PERIODS } from '../common/helpers/autoDeletePeriods';
 
@@ -67,6 +68,7 @@ import MenuItem from '../ui/MenuItem';
 import MenuSeparator from '../ui/MenuSeparator';
 import NestedMenuItem from '../ui/NestedMenuItem';
 import Portal from '../ui/Portal';
+import ChatTranslationMenuItems from './ChatTranslationMenuItems';
 
 import './HeaderMenuContainer.scss';
 
@@ -85,6 +87,7 @@ export type OwnProps = {
   chatId: string;
   threadId: ThreadId;
   isOpen: boolean;
+  shouldFocusMenu?: boolean;
   anchor: IAnchorPosition;
   isChannel?: boolean;
   canSubscribe?: boolean;
@@ -100,7 +103,6 @@ export type OwnProps = {
   canEnterVoiceChat?: boolean;
   canCreateVoiceChat?: boolean;
   pendingJoinRequests?: number;
-  canTranslate?: boolean;
   channelMonoforumId?: string;
   onSearchClick: () => void;
   onAsMessagesClick: () => void;
@@ -129,7 +131,6 @@ type StateProps = {
   isChatInfoShown?: boolean;
   isRightColumnShown?: boolean;
   canManage?: boolean;
-  canTranslate?: boolean;
   isBlocked?: boolean;
   isBot?: boolean;
   isChatWithSelf?: boolean;
@@ -140,6 +141,7 @@ type StateProps = {
   noForwardsPeerEnabled?: boolean;
   canManageAutoDelete?: boolean;
   historyTtl?: number;
+  hasPeerWallpaper?: boolean;
 };
 
 const CLOSE_MENU_ANIMATION_DURATION = 200;
@@ -148,6 +150,7 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
   chatId,
   threadId,
   isOpen,
+  shouldFocusMenu,
   anchor,
   isChannel,
   canSubscribe,
@@ -181,7 +184,6 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
   canEditTopic,
   canManage,
   isRightColumnShown,
-  canTranslate,
   isBlocked,
   isBot,
   isChatWithSelf,
@@ -193,6 +195,7 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
   noForwardsPeerEnabled,
   canManageAutoDelete,
   historyTtl,
+  hasPeerWallpaper,
   channelMonoforumId,
   onJoinRequestsClick,
   onSearchClick,
@@ -222,7 +225,6 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
     openChat,
     openUrl,
     toggleManagement,
-    togglePeerTranslations,
     blockUser,
     unblockUser,
     setViewForumAsMessages,
@@ -233,6 +235,7 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
     openDisableSharingAboutModal,
     setChatHistoryTtl,
     openAutoDeleteTimerModal,
+    setChatWallpaper,
   } = getActions();
 
   const oldLang = useOldLang();
@@ -240,6 +243,15 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
 
   const { isMobile } = useAppLayout();
   const [isMenuOpen, setIsMenuOpen] = useState(true);
+  const menuRef = useRef<HTMLDivElement>();
+
+  useEffect(() => {
+    if (!isMenuOpen || !shouldFocusMenu) return;
+    requestMeasure(() => {
+      const item = menuRef.current?.querySelector<HTMLElement>('.MenuItem:not(.disabled)');
+      if (item) focusNoScroll(item);
+    });
+  }, [isMenuOpen, shouldFocusMenu]);
   const [shouldCloseFast, setShouldCloseFast] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isMuteModalOpen, setIsMuteModalOpen] = useState(false);
@@ -455,11 +467,6 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
     closeMenu();
   });
 
-  const handleEnableTranslations = useLastCallback(() => {
-    togglePeerTranslations({ chatId, isEnabled: true });
-    closeMenu();
-  });
-
   const handleSelectMessages = useLastCallback(() => {
     if (isAccountFrozen) {
       openFrozenAccountModal();
@@ -630,6 +637,7 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
     <Portal>
       <div className="HeaderMenuContainer">
         <Menu
+          ref={menuRef}
           isOpen={isMenuOpen}
           positionX="right"
           style={`left: ${x}px;top: ${y}px;`}
@@ -848,12 +856,16 @@ const HeaderMenuContainer: FC<OwnProps & StateProps> = ({
               {oldLang('lng_channel_earn_title')}
             </MenuItem>
           )}
-          {canTranslate && (
+          <ChatTranslationMenuItems chatId={chatId} onClose={closeMenu} />
+          {hasPeerWallpaper && (
             <MenuItem
-              icon="language"
-              onClick={handleEnableTranslations}
+              icon="close"
+              onClick={() => {
+                setChatWallpaper({ chatId, isRevert: true });
+                closeMenu();
+              }}
             >
-              {oldLang('lng_context_translate')}
+              {lang('RelayChatWallpapersReset')}
             </MenuItem>
           )}
           {canReportChat && (
@@ -961,7 +973,6 @@ export default memo(withGlobal<OwnProps>(
     const chatBot = !isSystemBot(chatId) ? selectBot(global, chatId) : undefined;
     const userFullInfo = isPrivate ? selectUserFullInfo(global, chatId) : undefined;
     const chatFullInfo = !isPrivate ? selectChatFullInfo(global, chatId) : undefined;
-    const fullInfo = userFullInfo || chatFullInfo;
     const canGift = selectCanGift(global, chatId);
 
     const topic = selectTopic(global, chatId, threadId);
@@ -971,8 +982,6 @@ export default memo(withGlobal<OwnProps>(
     );
     const canEditTopic = topic && getCanManageTopic(chat, topic);
     const canManage = selectCanManage(global, chatId);
-    // Context menu item should only be displayed if user hid translation panel
-    const canTranslate = selectCanTranslateChat(global, chatId) && fullInfo?.isTranslationDisabled;
 
     const isSavedDialog = getIsSavedDialog(chatId, threadId, global.currentUserId);
     const savedDialog = isSavedDialog ? selectChat(global, String(threadId)) : undefined;
@@ -1000,7 +1009,6 @@ export default memo(withGlobal<OwnProps>(
       canEditTopic,
       canManage,
       isRightColumnShown: selectIsRightColumnShown(global),
-      canTranslate,
       isBlocked: userFullInfo?.isBlocked,
       isBot: Boolean(chatBot),
       isChatWithSelf,
@@ -1011,6 +1019,7 @@ export default memo(withGlobal<OwnProps>(
       noForwardsPeerEnabled: userFullInfo?.noForwardsPeerEnabled,
       canManageAutoDelete,
       historyTtl: canManageAutoDelete ? selectChatHistoryTtl(global, chatId) : undefined,
+      hasPeerWallpaper: Boolean(userFullInfo?.wallpaper || chatFullInfo?.wallpaper),
     };
   },
 )(HeaderMenuContainer));

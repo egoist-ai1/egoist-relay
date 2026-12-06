@@ -9,10 +9,22 @@ const MAX_TIMEOUT = 30000;
 // Рост таймаута подключения ограничен: после сна или смены сети ждать 30 с одну попытку нельзя
 const MAX_CONNECT_TIMEOUT = 8000;
 const MEDIA_HOST = /^(zws[1-5])-1(\.web\.telegram\.org)$/i;
+const IPV4_HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const CDN_WS_URL = /^ws:\/\/127\.0\.0\.1:\d{1,5}$/;
+const CDN_WS_TOKEN = /^[a-f0-9]{64}$/;
 const noop = () => undefined;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const MAX_INCOMING_BYTES = 64 * 1024 * 1024;
 const WRITE_POLL_INTERVAL = 25;
+
+let telegramCdnEndpoint: { url: string; token: string } | undefined;
+
+export function setTelegramCdnEndpoint(endpoint?: { url: string; token: string }) {
+  telegramCdnEndpoint = endpoint && CDN_WS_URL.test(endpoint.url) && CDN_WS_TOKEN.test(endpoint.token)
+    ? endpoint
+    : undefined;
+}
+
 export function isDesktopTelegramOrigin() {
   const { location } = globalThis;
   return location?.protocol === 'tauri:' || location?.hostname === 'tauri.localhost';
@@ -218,7 +230,12 @@ export default class PromisedWebSockets {
   getRouteCandidates(
     ip: string, port: number, isTestServer?: boolean, isPremium?: boolean, dcId?: number,
   ): RouteCandidate[] {
-    if (dcId && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && isDesktopTelegramOrigin()) return [];
+    if (IPV4_HOST.test(ip) && isDesktopTelegramOrigin()) {
+      if (!isTestServer && port === 443 && (!dcId || dcId >= 200) && telegramCdnEndpoint) {
+        return [{ kind: 'wss', url: `${telegramCdnEndpoint.url}/cdn/${telegramCdnEndpoint.token}/${ip}/443` }];
+      }
+      return [];
+    }
     const candidates: RouteCandidate[] = [
       { kind: 'wss', url: this.getWssLink(ip, port, isTestServer, isPremium, dcId) },
     ];

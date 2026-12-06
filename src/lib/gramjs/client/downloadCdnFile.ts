@@ -10,7 +10,7 @@ import { sha256 } from '../Helpers';
 
 const BLOCK_SIZE = 1024 * 1024;
 const MIN_PART = 4096;
-const MAX_CACHED_BLOCKS = 8;
+const MAX_CACHED_BLOCKS = 24;
 const verifiedBlocks = new WeakMap<TelegramClient, Map<string, Uint8Array>>();
 
 export async function downloadCdnRange(

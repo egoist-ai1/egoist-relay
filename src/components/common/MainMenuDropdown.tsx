@@ -1,4 +1,4 @@
-import { type FC, memo } from '@teact';
+import { type FC, memo, useContextSignal } from '@teact';
 import { APP_REVISION } from 'virtual:git-info';
 import { getActions } from '../../global';
 
@@ -10,6 +10,7 @@ import {
   IS_BETA,
 } from '../../config';
 import buildClassName from '../../util/buildClassName';
+import { ChannelFeedEntryContext } from '../main/feed/channelFeedNavigation';
 
 import useFlag from '../../hooks/useFlag';
 import useLang from '../../hooks/useLang';
@@ -35,6 +36,7 @@ const LeftSideMenuDropdown = ({
   } = getActions();
   const [isBotMenuOpen, markBotMenuOpen, unmarkBotMenuOpen] = useFlag();
   const lang = useLang();
+  const openNews = useContextSignal(ChannelFeedEntryContext)();
 
   const versionString = IS_BETA ? `${APP_VERSION} Beta (${APP_REVISION})` : (DEBUG ? APP_REVISION : APP_VERSION);
 
@@ -76,6 +78,7 @@ const LeftSideMenuDropdown = ({
       onTransitionEnd={lang.isRtl ? handleDropdownMenuTransitionEnd : undefined}
     >
       <LeftSideMenuItems
+        onOpenNews={openNews}
         onSelectArchived={handleSelectArchived}
         onSelectContacts={handleSelectContacts}
         onSelectSettings={handleSelectSettings}

@@ -226,3 +226,19 @@
     mask-size: 100%;
   }
 }
+
+:is(
+  .theme-variant-lagom-dark,
+  .theme-variant-lagom-light
+) body.is-windows :is(#LeftColumn-main, .MiddleHeader, .MessageList) {
+  .Avatar.no-photo:not(
+    .deleted-account, .replies-bot-account, .anonymous-forwards, .premium-gradient-bg, .hidden-user
+  ) {
+    color: var(--color-primary-text);
+
+    > .inner {
+      border-color: transparent;
+      background: color-mix(in srgb, var(--color-user) 32%, var(--color-primary));
+    }
+  }
+}

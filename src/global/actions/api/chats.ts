@@ -59,6 +59,7 @@ import {
   isChatSuperGroup,
   isUserBot,
 } from '../../helpers';
+import { canEditChatProfileColor, getChatProfileColorMinLevel } from '../../helpers/chatAppearance';
 import {
   addActionHandler, getActions, getGlobal, setGlobal,
 } from '../../index';
@@ -846,9 +847,15 @@ addActionHandler('createChannel', async (global, actions, payload): Promise<void
     } else {
       actions.showDialog({ data: { type: 'error', ...(error as ApiError), hasErrorKey: true }, tabId });
     }
+    return;
   }
 
   if (!createdChannel) {
+    global = getGlobal();
+    global = updateTabState(global, {
+      chatCreation: { progress: ChatCreationProgress.Error, error: 'ErrorOccurred' },
+    }, tabId);
+    setGlobal(global);
     return;
   }
 
@@ -859,7 +866,7 @@ addActionHandler('createChannel', async (global, actions, payload): Promise<void
   global = updateTabState(global, {
     chatCreation: {
       ...selectTabState(global, tabId).chatCreation,
-      progress: createdChannel ? ChatCreationProgress.Complete : ChatCreationProgress.Error,
+      progress: ChatCreationProgress.Complete,
     },
   }, tabId);
   setGlobal(global);
@@ -1165,6 +1172,11 @@ addActionHandler('createGroupChat', async (global, actions, payload): Promise<vo
     }) ?? {};
 
     if (!createdChat) {
+      global = getGlobal();
+      global = updateTabState(global, {
+        chatCreation: { progress: ChatCreationProgress.Error, error: 'ErrorOccurred' },
+      }, tabId);
+      setGlobal(global);
       return;
     }
 
@@ -1175,7 +1187,7 @@ addActionHandler('createGroupChat', async (global, actions, payload): Promise<vo
     global = updateTabState(global, {
       chatCreation: {
         ...selectTabState(global, tabId).chatCreation,
-        progress: createdChat ? ChatCreationProgress.Complete : ChatCreationProgress.Error,
+        progress: ChatCreationProgress.Complete,
       },
     }, tabId);
     setGlobal(global);
@@ -1198,17 +1210,14 @@ addActionHandler('createGroupChat', async (global, actions, payload): Promise<vo
       });
     }
   } catch (err) {
-    if ((err as ApiError).message === 'USERS_TOO_FEW') {
-      global = getGlobal();
-      global = updateTabState(global, {
-        chatCreation: {
-          ...selectTabState(global, tabId).chatCreation,
-          progress: ChatCreationProgress.Error,
-          error: 'CreateGroupError',
-        },
-      }, tabId);
-      setGlobal(global);
-    }
+    global = getGlobal();
+    if (selectTabState(global, tabId).chatCreation?.progress !== ChatCreationProgress.InProgress) return;
+
+    const error = (err as ApiError).message === 'USERS_TOO_FEW' ? 'CreateGroupError' : 'ErrorOccurred';
+    global = updateTabState(global, {
+      chatCreation: { progress: ChatCreationProgress.Error, error },
+    }, tabId);
+    setGlobal(global);
   }
 });
 
@@ -1224,14 +1233,20 @@ addActionHandler('toggleChatPinned', (global, actions, payload): ActionReturnTyp
     return;
   }
 
-  const limit = selectCurrentLimit(global, 'dialogFolderPinned');
-
   if (folderId) {
+    const folderLimit = selectCurrentLimit(global, 'dialogFolderPinned');
     const folder = selectChatFolder(global, folderId);
     if (folder) {
       const shouldBePinned = !selectIsChatPinned(global, id, folderId);
-
       const { pinnedChatIds, includedChatIds } = folder;
+      if (shouldBePinned && (pinnedChatIds?.length || 0) >= folderLimit) {
+        actions.openLimitReachedModal({
+          limit: 'dialogFolderPinned',
+          tabId,
+        });
+        return;
+      }
+
       const newPinnedIds = shouldBePinned
         ? [id, ...(pinnedChatIds || [])]
         : (pinnedChatIds || []).filter((pinnedId) => pinnedId !== id);
@@ -1250,12 +1265,15 @@ addActionHandler('toggleChatPinned', (global, actions, payload): ActionReturnTyp
     }
   } else {
     const listType = selectChatListType(global, id);
-    const isPinned = selectIsChatPinned(global, id, listType === 'archived' ? ARCHIVED_FOLDER_ID : undefined);
+    const isArchived = listType === 'archived';
+    const isPinned = selectIsChatPinned(global, id, isArchived ? ARCHIVED_FOLDER_ID : undefined);
+    const limitType = isArchived ? 'dialogFolderPinned' : 'dialogsPinned';
+    const limit = selectCurrentLimit(global, limitType);
 
-    const resolvedFolderId = listType === 'archived' ? ARCHIVED_FOLDER_ID : ALL_FOLDER_ID;
+    const resolvedFolderId = isArchived ? ARCHIVED_FOLDER_ID : ALL_FOLDER_ID;
     if (getPinnedChatsCount(resolvedFolderId) >= limit && !isPinned) {
       actions.openLimitReachedModal({
-        limit: 'dialogFolderPinned',
+        limit: limitType,
         tabId,
       });
       return;
@@ -3601,6 +3619,78 @@ addActionHandler('toggleAutoTranslation', async (global, actions, payload): Prom
   global = getGlobal();
   global = updateChat(global, chatId, { hasAutoTranslation: isEnabled || undefined });
   setGlobal(global);
+});
+
+addActionHandler('updateChatProfileColor', async (global, actions, payload): Promise<void> => {
+  const {
+    chatId, accountId, colorId, forProfile = true, backgroundEmojiId, onComplete,
+  } = payload;
+  const chat = selectChat(global, chatId);
+  if (global.currentUserId !== accountId || global.passcode?.isScreenLocked || selectIsCurrentUserFrozen(global)
+    || selectCurrentMessageList(global, getCurrentTabId())?.chatId !== chatId
+    || !chat || !canEditChatProfileColor(chat)) {
+    onComplete('failed');
+    return;
+  }
+
+  if (forProfile) {
+    const level = getChatProfileColorMinLevel(global, chat, colorId);
+    if (level === undefined || (chat.boostLevel ?? 0) < level) {
+      onComplete(level === undefined ? 'failed' : 'boostsRequired');
+      return;
+    }
+  }
+
+  const result = await callApi('updateChatProfileColor', {
+    chat,
+    colorId,
+    forProfile,
+    backgroundEmojiId,
+  });
+  global = getGlobal();
+  if (!result || global.currentUserId !== accountId || global.passcode?.isScreenLocked) {
+    onComplete('failed');
+    return;
+  }
+  if (result === 'boostsRequired') {
+    onComplete(result);
+    return;
+  }
+
+  if ('profileColor' in result) {
+    global = updateChat(global, chatId, { profileColor: result.profileColor });
+  } else if ('color' in result) {
+    global = updateChat(global, chatId, { color: result.color });
+  }
+  setGlobal(global);
+  onComplete();
+});
+
+addActionHandler('setChatWallpaper', async (global, actions, payload): Promise<void> => {
+  const {
+    chatId, wallpaper, forBoth, isRevert,
+  } = payload;
+  const chat = selectChat(global, chatId);
+  if (!chat) return;
+
+  const result = await callApi('setChatWallpaper', {
+    chat, wallpaper, forBoth, isRevert,
+  });
+  if (!result) return;
+
+  global = getGlobal();
+  global = updatePeerFullInfo(global, chatId, {
+    wallpaper: isRevert ? undefined : wallpaper,
+  });
+  setGlobal(global);
+});
+
+addActionHandler('setChatTheme', async (global, actions, payload): Promise<void> => {
+  const { chatId, emoticon } = payload;
+  const chat = selectChat(global, chatId);
+  if (!chat) return;
+
+  await callApi('setChatTheme', { chat, emoticon });
 });
 
 addActionHandler('setMainProfileTab', async (global, actions, payload): Promise<void> => {

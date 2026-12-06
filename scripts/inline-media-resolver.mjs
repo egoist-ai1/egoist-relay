@@ -70,9 +70,14 @@ export function canonicalizeMediaUrl(value) {
     return { provider: 'youtube', url: `https://www.youtube.com/watch?v=${id}` };
   }
   if (['instagram.com', 'www.instagram.com'].includes(host)) {
-    const match = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,64})\/?$/.exec(url.pathname);
+    const match = /^https:\/\/(?:www\.)?instagram\.com(?::443)?(?=[/?#]|$)/i.test(value)
+      && /^\/(?:([\w.]{1,30})\/)?(p|reel|reels|tv)\/([\w-]{5,64})\/?$/.exec(url.pathname);
     if (!match) throw new Error('MEDIA_URL_DENIED');
-    return { provider: 'instagram', url: `https://www.instagram.com/${match[1] === 'reels' ? 'reel' : match[1]}/${match[2]}/` };
+    const [, profile, kind, id] = match;
+    if (profile && (kind === 'tv' || /^(?:home|search|explore|reels?|accounts|direct|messages|i|settings|login|p|tv)$/i.test(profile))) {
+      throw new Error('MEDIA_URL_DENIED');
+    }
+    return { provider: 'instagram', url: `https://www.instagram.com/${kind === 'reels' ? 'reel' : kind}/${id}/` };
   }
   if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
     const match = /^\/[A-Za-z0-9_]{1,30}\/status\/([0-9]{5,24})\/?$/.exec(url.pathname);

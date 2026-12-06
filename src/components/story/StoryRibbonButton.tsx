@@ -65,6 +65,17 @@ function StoryRibbonButton({ peer, isArchived, stealthModeActiveUntil }: OwnProp
     openStoryViewer({ peerId: peer.id, origin: StoryViewerOrigin.StoryRibbon });
   });
 
+  const handleKeyDown = useLastCallback((e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
+      || (e.key !== 'Enter' && e.key !== ' ')) return;
+
+    e.preventDefault();
+    if (e.repeat) return;
+
+    e.stopPropagation();
+    handleClick();
+  });
+
   const handleMouseDown = useLastCallback((e: React.MouseEvent<HTMLElement>) => {
     preventMessageInputBlurWithBubbling(e);
     handleBeforeContextMenu(e);
@@ -114,6 +125,7 @@ function StoryRibbonButton({ peer, isArchived, stealthModeActiveUntil }: OwnProp
       className={styles.peer}
       onMouseDown={handleMouseDown}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
       onContextMenu={handleContextMenu}
     >
       <Avatar

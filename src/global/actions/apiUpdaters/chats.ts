@@ -6,9 +6,9 @@ import { ARCHIVED_FOLDER_ID, MAX_ACTIVE_PINNED_CHATS, SERVICE_NOTIFICATIONS_USER
 import { isUserId } from '../../../util/entities/ids';
 import { buildCollectionByKey, omit } from '../../../util/iteratees';
 import { isLocalMessageId } from '../../../util/keys/messageKey';
-import { closeMessageNotifications, notifyAboutMessage } from '../../../util/notifications';
+import { closeMessageNotifications, notifyAboutMessage, shouldUseDesktopNotices } from '../../../util/notifications';
 import { recordUserActivity } from '../../../util/realUserActivity';
-import { checkIfHasUnreadReactions, isChatChannel } from '../../helpers';
+import { checkIfHasUnreadReactions, getUserFullName, isChatChannel } from '../../helpers';
 import {
   addActionHandler, getGlobal, setGlobal,
 } from '../../index';
@@ -42,6 +42,7 @@ import {
   selectIsChatListed,
   selectPeer,
   selectTabState,
+  selectUser,
 } from '../../selectors';
 import { selectThreadLocalStateParam, selectThreadReadState } from '../../selectors/threads';
 
@@ -241,9 +242,20 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
       }
 
       const isLocal = isLocalMessageId(id);
+      const useDesktopNotices = shouldUseDesktopNotices();
 
       const chat = selectChat(global, chatId);
       if (!chat) {
+        // Первое входящее личное сообщение может прийти до загрузки диалога
+        if (useDesktopNotices && !isLocal && !message.isOutgoing && !message.content.action && isUserId(chatId)) {
+          const user = selectUser(global, chatId);
+          if (user) {
+            void notifyAboutMessage({
+              chat: { id: chatId, type: 'chatTypePrivate', title: getUserFullName(user) || '' },
+              message,
+            });
+          }
+        }
         return undefined;
       }
 
@@ -263,10 +275,9 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
 
       setGlobal(global);
 
-      notifyAboutMessage({
-        chat,
-        message,
-      });
+      if (!useDesktopNotices || !isLocal || chat.id === SERVICE_NOTIFICATIONS_USER_ID) {
+        void notifyAboutMessage({ chat, message });
+      }
 
       return undefined;
     }
@@ -441,6 +452,11 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
           orderedIds,
         },
       };
+    }
+
+    case 'updateDialogFilters': {
+      actions.loadChatFolders();
+      return undefined;
     }
 
     case 'updateRecommendedChatFolders': {

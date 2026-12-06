@@ -24,7 +24,17 @@ function telegramFields(record) {
   const fields = isObject(record.observedFields) ? record.observedFields : {};
   const peer = String(record.peerId ?? '');
   const from = isObject(fields.fromId) ? (fields.fromId.userId ?? fields.fromId.channelId ?? fields.fromId.chatId) : undefined;
-  const reactions = Array.isArray(fields.reactions?.results) ? fields.reactions.results.reduce((sum, item) => sum + (integer(item?.count) ?? 0), 0) : null;
+  const reactionResults = Array.isArray(fields.reactions?.results) ? fields.reactions.results : [];
+  const reactions = Array.isArray(fields.reactions?.results) ? reactionResults.reduce((sum, item) => sum + (integer(item?.count) ?? 0), 0) : null;
+  const reactionBreakdown = [];
+  for (const entry of reactionResults) {
+    const count = integer(entry?.count);
+    if (count === null || count <= 0) continue;
+    const r = entry?.reaction;
+    const emoji = textOf(r?.emoticon) ?? (r?.documentId !== undefined ? `custom:${r.documentId}` : r?.className === 'ReactionPaid' ? 'paid' : undefined);
+    if (emoji) reactionBreakdown.push({ emoji, count });
+    if (reactionBreakdown.length >= 20) break;
+  }
   const reply = integer(fields.replyTo?.replyToMsgId);
   const fwd = isObject(fields.fwdFrom) ? fields.fwdFrom : undefined;
   const fwdChannel = fwd ? (fwd.fromId?.channelId ?? fwd.fromId?.userId) : undefined;
@@ -42,7 +52,7 @@ function telegramFields(record) {
     replyTo: reply === null ? null : `tg:${peer}:${reply}`,
     threadId: record.threadId !== undefined ? String(record.threadId) : record.topicId !== undefined ? String(record.topicId) : null,
     originalRef: fwdChannel !== undefined && integer(fwd.channelPost) !== null ? `tg:${fwdChannel}:${fwd.channelPost}` : null,
-    media, links,
+    media, links, reactionBreakdown,
   };
 }
 
@@ -94,7 +104,12 @@ export function normalizeRecord(provider, record) {
   if (type === 'post' && !ts) gaps.push('timestamp_not_observed');
   if (type === 'post' && fields.authorId === null && fields.authorName === null) gaps.push('author_not_observed');
   if (type === 'post' && [fields.views, fields.forwards, fields.replies, fields.reactions, fields.likes, fields.reposts].every(value => value === null)) gaps.push('metrics_not_observed');
-  const metricsExtra = type === 'profile' && isObject(record.metrics) ? Object.fromEntries(['followers', 'following'].map(name => [name, metric(record.metrics[name])]).filter(([, value]) => value !== null)) : null;
+  const profileExtra = type === 'profile' && isObject(record.metrics)
+    ? Object.fromEntries(['followers', 'following'].map(name => [name, metric(record.metrics[name])]).filter(([, value]) => value !== null))
+    : {};
+  const postExtra = fields.reactionBreakdown?.length ? { reactionBreakdown: fields.reactionBreakdown } : {};
+  const combinedExtra = { ...profileExtra, ...postExtra };
+  const metricsExtra = Object.keys(combinedExtra).length ? combinedExtra : null;
   const folded = text === null ? '' : foldText(text).toLowerCase().replace(/\s+/g, ' ').trim();
   const core = { id: publicId, type, ts, text, authorId: fields.authorId, authorName: fields.authorName, views: fields.views, forwards: fields.forwards, replies: fields.replies, reactions: fields.reactions, likes: fields.likes, reposts: fields.reposts, replyTo: fields.replyTo, threadId: fields.threadId, originalRef: fields.originalRef };
   return {

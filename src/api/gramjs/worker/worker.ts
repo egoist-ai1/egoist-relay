@@ -54,12 +54,12 @@ onmessage = ({ data }: OriginMessageEvent) => {
     switch (payload.type) {
       case 'initApi': {
         const { messageId, args } = payload;
-        initApi(onUpdate, args[0], args[1]).then(() => {
+        initApi(onUpdate, args[0], args[1]).then((isConnected) => {
           if (messageId) {
             sendToOrigin({
               type: 'methodResponse',
               messageId,
-              response: true,
+              response: isConnected,
             });
           }
         });

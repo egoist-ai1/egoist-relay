@@ -12,9 +12,11 @@ import type { MenuPositionOptions } from '../../ui/Menu';
 import { requestMutation } from '../../../lib/fasterdom/fasterdom';
 import { selectIsContextMenuTranslucent, selectTabState } from '../../../global/selectors';
 import { selectSharedSettings } from '../../../global/selectors/sharedState';
+import { IS_TAURI } from '../../../util/browser/globalEnvironment';
 import { IS_TOUCH_ENV } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
 import { resolveTransitionName } from '../../../util/resolveTransitionName';
+import { STICKER_STUDIO_EVENT } from '../../multi/telegramPaletteActions';
 
 import useAppLayout from '../../../hooks/useAppLayout';
 import useLastCallback from '../../../hooks/useLastCallback';
@@ -277,6 +279,10 @@ const SymbolMenu: FC<OwnProps & StateProps> = ({
       )}
       <SymbolMenuFooter
         activeTab={activeTab}
+        onCreateSticker={IS_TAURI && !isAttachmentModal ? () => {
+          onClose();
+          requestMutation(() => window.dispatchEvent(new Event(STICKER_STUDIO_EVENT)));
+        } : undefined}
         onSwitchTab={setActiveTab}
         onRemoveSymbol={onRemoveSymbol}
         isAttachmentModal={isAttachmentModal}

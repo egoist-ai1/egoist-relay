@@ -6,7 +6,7 @@ import { unique } from '../../../util/iteratees';
 import { oldTranslate } from '../../../util/oldLangProvider';
 import { callApi } from '../../../api/gramjs';
 import { addActionHandler, getGlobal, setGlobal } from '../../index';
-import { updateUserFullInfo, updateUserSavedMusic } from '../../reducers';
+import { updateUser, updateUserFullInfo, updateUserSavedMusic } from '../../reducers';
 import { selectChat, selectUserFullInfo, selectUserSavedMusic } from '../../selectors';
 
 addActionHandler('loadSavedMusicIds', async (global): Promise<void> => {
@@ -374,6 +374,34 @@ function updateOwnProfileMusic<T extends GlobalState>(global: T, audio: ApiAudio
       : undefined,
   });
 }
+
+addActionHandler('updateAccountColor', async (global, actions, payload): Promise<void> => {
+  const {
+    forProfile,
+    colorId,
+    backgroundEmojiId,
+    onComplete,
+  } = payload;
+
+  const { user } = await callApi('updateAccountColor', {
+    forProfile,
+    colorId,
+    backgroundEmojiId,
+  }) || {};
+
+  if (!user) {
+    onComplete?.(false);
+    return;
+  }
+
+  global = getGlobal();
+  global = updateUser(global, user.id, {
+    color: user.color,
+    profileColor: user.profileColor,
+  });
+  setGlobal(global);
+  onComplete?.(true);
+});
 
 function updateSavedMusicState<T extends GlobalState>(
   global: T,

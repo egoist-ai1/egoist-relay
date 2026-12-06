@@ -32,6 +32,10 @@ export interface ApiInitialArgs {
   isTestServerRequested?: boolean;
   accountIds?: string[];
   hasPasskeySupport?: boolean;
+  cdnWsEndpoint?: {
+    url: string;
+    token: string;
+  };
 }
 
 export type ApiPasskeyOption = {
@@ -264,6 +268,7 @@ export interface ApiCountryCode extends ApiCountry {
 }
 
 export interface ApiAppConfig {
+  newsFeed?: string;
   hash: number;
   emojiSounds: Record<string, string>;
   seenByMaxChatMembers: number;
@@ -297,6 +302,8 @@ export interface ApiAppConfig {
   storyChangelogUserId: string;
   maxPinnedStoriesCount: number;
   groupTranscribeLevelMin: number;
+  transcribeAudioTrialWeeklyNumber?: number;
+  transcribeAudioTrialDurationMax?: number;
   canLimitNewMessagesWithoutPremium: boolean;
   starsPaidMessagesAvailable?: boolean;
   starsPaidMessageCommissionPermille?: number;
@@ -308,6 +315,8 @@ export interface ApiAppConfig {
   bandwidthPremiumDownloadSpeedup?: number;
   channelRestrictAdsLevelMin?: number;
   channelAutoTranslationLevelMin?: number;
+  channelProfileColorLevelMin: number;
+  groupProfileColorLevelMin: number;
   channelLevelMax: number;
   paidReactionMaxAmount?: number;
   isChannelRevenueWithdrawalEnabled?: boolean;
@@ -480,6 +489,7 @@ export type ApiLimitType =
   | 'savedGifs'
   | 'dialogFiltersChats'
   | 'dialogFilters'
+  | 'dialogsPinned'
   | 'dialogFolderPinned'
   | 'messageLength'
   | 'captionLength'
@@ -502,7 +512,7 @@ export type ApiLimitTypeWithModal = Exclude<ApiLimitType, (
 
 export type ApiLimitTypeForPromo = Exclude<ApiLimitType,
   'uploadMaxFileparts' | 'messageLength' | 'chatlistInvites' | 'chatlistJoined' | 'savedDialogsPinned'
-  | 'maxReactions' | 'aiComposeToneSaved'
+  | 'dialogsPinned' | 'maxReactions' | 'aiComposeToneSaved'
 >;
 
 export type ApiPeerNotifySettings = {

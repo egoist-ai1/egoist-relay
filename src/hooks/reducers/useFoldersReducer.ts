@@ -116,7 +116,7 @@ export type FoldersState = {
 export type FoldersActions = (
   'setTitle' | 'saveFilters' | 'editFolder' | 'reset' | 'setChatFilter' | 'setIsLoading' | 'setError' |
   'editIncludeFilters' | 'editExcludeFilters' | 'setIncludeFilters' | 'setExcludeFilters' | 'setIsTouched' |
-  'setFolderId' | 'setIsChatlist' | 'setColor' | 'setEmoticon'
+  'setFolderId' | 'setIsChatlist' | 'setColor' | 'setEmoticon' | 'setNoTitleAnimations'
 );
 export type FolderEditDispatch = Dispatch<FoldersState, FoldersActions>;
 
@@ -265,6 +265,16 @@ const foldersReducer: StateReducer<FoldersState, FoldersActions> = (
         folder: {
           ...state.folder,
           emoticon: action.payload,
+        },
+        isTouched: true,
+      };
+    }
+    case 'setNoTitleAnimations': {
+      return {
+        ...state,
+        folder: {
+          ...state.folder,
+          noTitleAnimations: action.payload ? true : undefined,
         },
         isTouched: true,
       };

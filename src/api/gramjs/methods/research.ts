@@ -10,17 +10,19 @@ import localDb from '../localDb';
 import {
   createResearchController, finishResearchController, getClient, getResearchAccountBinding, invokeResearchRequest,
 } from './client';
+import { getStickerPackErrorCode, isStickerPackCommitUncertain, runStickerPack } from './researchStickerPack';
 import {
   buildBudgetError, buildMediaFingerprint, createRequestBudget, createResolveBudget, describeFlood,
   isValidResumeOffset, normalizePeerCacheKey, PeerCache, planMediaRanges, SPOOL_CHUNK_BYTES,
 } from './researchSupport';
+import { runTranscribeAudio } from './researchTranscribe';
 export const RELAY_RESEARCH_OPERATIONS = [
   'discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download', 'join_chat',
-  'probe', 'comments', 'topics', 'similar_channels', 'invite_preview',
+  'probe', 'comments', 'topics', 'similar_channels', 'invite_preview', 'sticker_pack', 'transcribe_audio',
 ] as const;
 export const RELAY_RESEARCH_FEATURES = [
   'offset_date', 'min_id', 'probe', 'flood_wait', 'peer_cache', 'media_resume', 'media_spool',
-  'comments', 'topics', 'similar_channels', 'invite_preview',
+  'comments', 'topics', 'similar_channels', 'invite_preview', 'transcribe_audio',
 ] as const;
 export const RELAY_RESEARCH_MAX_PARALLEL = 3;
 type Operation = typeof RELAY_RESEARCH_OPERATIONS[number];
@@ -54,6 +56,7 @@ export type RelayResearchInput = {
   mediaSink?: 'json' | 'spool';
   mediaKey?: string;
   resumeOffset?: number;
+  stickerPack?: unknown;
 };
 export type RelayResearchArgs = {
   command: 'status' | 'start' | 'next' | 'cancel';
@@ -96,6 +99,7 @@ type Job = Binding & {
   partialReason?: string;
   floodWait?: FloodInfo;
   isCursorConsistent: boolean;
+  mayHaveCommittedStickerPack?: boolean;
 };
 type Peer = {
   id: string;
@@ -105,7 +109,7 @@ type Peer = {
 };
 type Message = GramJs.Message | GramJs.MessageService;
 type CoverageMode = 'accessible_chat' | 'selected_membership' | 'account_server_search'
-  | 'account_dialogs' | 'account_message_search';
+  | 'account_dialogs' | 'account_message_search' | 'sticker_pack';
 type ResearchRecord = Record<string, unknown> & {
   type: string;
   id: string;
@@ -135,13 +139,13 @@ const MEDIA_COUNT_FILTERS = [
 ] as const;
 const COVERAGE_SCOPES: Record<CoverageMode, string> = {
   accessible_chat: 'channel', selected_membership: 'membership', account_server_search: 'public_channels',
-  account_dialogs: 'account_channels', account_message_search: 'platform_search',
+  account_dialogs: 'account_channels', account_message_search: 'platform_search', sticker_pack: 'sticker_pack',
 };
 const PHOTO_SIZE_TYPES: readonly SizeType[] = ['u', 'v', 'w', 'y', 'd', 'x', 'c', 'm', 'b', 'a', 's', 'f', 'i', 'j'];
 const INPUT_FIELDS = new Set([
   'query', 'channel', 'scope', 'url', 'urls', 'limit', 'pageSize', 'deadlineMs', 'cursor', 'topicId',
   'after', 'before', 'includeMedia', 'exportFormats', 'confirmedJoin',
-  'offsetDate', 'minId', 'partialOnFlood', 'mediaSink', 'mediaKey', 'resumeOffset',
+  'offsetDate', 'minId', 'partialOnFlood', 'mediaSink', 'mediaKey', 'resumeOffset', 'stickerPack',
 ]);
 const SECRET_FIELDS = new Set(['accessHash', 'fileReference', 'authKey', 'phone', 'session', 'auth_key', 'keys']);
 export async function relayResearch(args: RelayResearchArgs): Promise<RelayResearchResult> {
@@ -268,11 +272,7 @@ export async function relayResearch(args: RelayResearchArgs): Promise<RelayResea
     };
   } catch (error) {
     const failure = shouldReleaseJob && job?.controller.signal.aborted ? job.controller.signal.reason : error;
-    const event = buildError(failure, job);
-    if (error && typeof error === 'object' && 'completionUncertain' in error && error.completionUncertain === true) {
-      event.completionUncertain = true;
-      event.reason = 'cancelled_completion_uncertain';
-    }
+    const event = buildError(failure, job, error);
     if (job && shouldReleaseJob) {
       await job.iterator!.return(undefined).catch(() => undefined);
       releaseJob(job);
@@ -287,6 +287,11 @@ async function* collect(job: Job): AsyncGenerator<RelayResearchEvent> {
   if (job.operation === 'join_chat') {
     coverage = 'selected_membership';
     yield* collectJoin(job);
+  } else if (job.operation === 'sticker_pack') {
+    coverage = 'sticker_pack';
+    yield* emitRecord(job, await runStickerPack(
+      job.input.stickerPack, (value, shouldCommit) => request(job, value, shouldCommit), () => checkJob(job),
+    ), coverage);
   } else if (job.operation === 'chat_info') {
     const peer = await resolvePeer(requireText(job.input.channel), job);
     let result: unknown;
@@ -384,6 +389,19 @@ async function* collect(job: Job): AsyncGenerator<RelayResearchEvent> {
     yield* collectSimilarChannels(job, coverage);
   } else if (job.operation === 'invite_preview') {
     yield* collectInvitePreview(job, coverage);
+  } else if (job.operation === 'transcribe_audio') {
+    const post = parsePost(requireText(job.input.url));
+    const peer = await resolvePeer(post.channel, job);
+    const meta = source(peer, post.messageId, requireText(job.input.url));
+    yield* emitRecord(job, await runTranscribeAudio({
+      peer: peer.input,
+      peerId: peer.id,
+      msgId: post.messageId,
+      sourceUrl: typeof meta.sourceUrl === 'string' ? meta.sourceUrl : undefined,
+      sendRequest: (value, shouldCommit) => request(job, value, shouldCommit),
+      signal: job.controller.signal,
+      checkJob: () => checkJob(job),
+    }), coverage);
   } else {
     coverage = job.operation === 'discover' ? 'account_dialogs'
       : job.operation === 'search' && !job.input.channel ? 'account_message_search' : 'accessible_chat';
@@ -1165,15 +1183,22 @@ function buildCoverage(job: Job, mode: CoverageMode, isFinal = false) {
   return { scope: COVERAGE_SCOPES[mode], mode, accessible: true,
     completeness: isFinal && !job.isPartial ? 'complete' : 'partial' };
 }
-async function request<T extends GramJs.AnyRequest>(job: Job, value: T) {
+async function request<T extends GramJs.AnyRequest>(job: Job, value: T, shouldCommitStickerPack?: boolean) {
   checkJob(job);
   const waitMs = REQUEST_BUDGET.take();
   if (waitMs) {
     throw buildBudgetError('REQUEST_BUDGET', waitMs);
   }
-  const result = await invokeResearchRequest(value, job.controller.signal);
-  checkJob(job);
-  return result;
+  // invokeResearchRequest отправляет запрос с сигналом отмены и отключенными повторами.
+  try {
+    const result = await invokeResearchRequest(value, job.controller.signal, shouldCommitStickerPack);
+    if (shouldCommitStickerPack) job.mayHaveCommittedStickerPack = true;
+    checkJob(job);
+    return result;
+  } catch (error) {
+    if (shouldCommitStickerPack && isStickerPackCommitUncertain(error)) job.mayHaveCommittedStickerPack = true;
+    throw error;
+  }
 }
 function checkJob(job: Job) {
   const account = getResearchAccountBinding();
@@ -1197,6 +1222,11 @@ function releaseJob(job: Job) {
 function validateInput(value: RelayResearchInput | undefined, operation: Operation): RelayResearchInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some((key) => !INPUT_FIELDS.has(key))) {
+    throw new Error('INVALID_INPUT');
+  }
+  if (operation === 'sticker_pack'
+    ? (!value.stickerPack || Object.keys(value).some((key) => key !== 'stickerPack' && key !== 'deadlineMs'))
+    : Object.hasOwn(value, 'stickerPack')) {
     throw new Error('INVALID_INPUT');
   }
   const numericLimits = [['limit', MAX_RECORDS], ['pageSize', MAX_PAGE], ['deadlineMs', MAX_DEADLINE]] as const;
@@ -1254,7 +1284,7 @@ function validateInput(value: RelayResearchInput | undefined, operation: Operati
     .includes(operation)) {
     requireText(value.channel);
   }
-  if (operation === 'comments') {
+  if (operation === 'comments' || operation === 'transcribe_audio') {
     parsePost(requireText(value.url));
   }
   if (operation === 'invite_preview' && !parseInvite(requireText(value.channel ?? value.url))) {
@@ -1443,10 +1473,10 @@ function buildMediaErrorCode(error: unknown, message: string) {
   return 'PLATFORM_ERROR';
 }
 
-function buildError(error: unknown, job?: Job): RelayResearchEvent {
+function buildError(error: unknown, job?: Job, originalError?: unknown): RelayResearchEvent {
   const message = getErrorMessage(error);
   let code = ['CANCELLED', 'DEADLINE_EXCEEDED', 'STALE_ACCOUNT', 'AUTH_REQUIRED', 'INITIALIZING', 'BUSY', 'NOT_FOUND',
-    'UNAVAILABLE',
+    'UNAVAILABLE', 'PREMIUM_REQUIRED',
     'INVALID_INPUT', 'INVALID_CURSOR', 'STALE_CURSOR', 'SOURCE_MISMATCH', 'CURSOR_STALLED',
     'JOIN_CONFIRMATION_REQUIRED', 'RESUME_MISMATCH', 'MEDIA_INCOMPLETE'].includes(message)
     ? message
@@ -1475,10 +1505,15 @@ function buildError(error: unknown, job?: Job): RelayResearchEvent {
   if (code === 'PLATFORM_ERROR' && job?.operation === 'download') {
     code = buildMediaErrorCode(error, message);
   }
+  if (job?.operation === 'sticker_pack') {
+    code = getStickerPackErrorCode(message, code);
+  }
   const flood = code === 'RATE_LIMITED' ? describeFlood(error) : undefined;
   const retry = error && typeof error === 'object' && 'retryAfterMs' in error ? Number(error.retryAfterMs) : undefined;
-  const completionUncertain = Boolean(error && typeof error === 'object' && 'completionUncertain' in error
-    && error.completionUncertain);
+  const completionUncertain = job?.operation === 'sticker_pack' ? Boolean(job.mayHaveCommittedStickerPack)
+    : Boolean((error && typeof error === 'object' && 'completionUncertain' in error && error.completionUncertain)
+      || (originalError && typeof originalError === 'object' && 'completionUncertain' in originalError
+        && originalError.completionUncertain === true));
   return {
     kind: 'error', code, reason: completionUncertain ? 'cancelled_completion_uncertain' : code,
     completionUncertain,

@@ -3,12 +3,12 @@ import { createHmac, timingSafeEqual, randomUUID, randomBytes } from 'node:crypt
 import { MAX_FRAME_BYTES, RESEARCH_VERSION, researchError } from './config.mjs';
 import { OrchError, ORCHESTRATION_CONTRACT, publicError, sha256, stable } from './orch-core.mjs';
 
-const allowed = new Set(['capabilities', 'status', 'submit', 'get', 'cancel', 'shutdown', 'plan', 'run', 'job', 'job_control', 'records', 'stats', 'lookup', 'export', 'import_legacy']);
+const allowed = new Set(['capabilities', 'status', 'submit', 'get', 'cancel', 'shutdown', 'plan', 'run', 'job', 'job_control', 'records', 'stats', 'lookup', 'search', 'read', 'download', 'export', 'import_legacy', 'sticker_pack']);
 // Методы ядра оркестрации: параметры проверяет само ядро, ответ — конверт { ok, data }.
-const ORCHESTRATED = new Set(['plan', 'run', 'job', 'job_control', 'records', 'stats', 'lookup', 'export', 'import_legacy']);
+const ORCHESTRATED = new Set(['plan', 'run', 'job', 'job_control', 'records', 'stats', 'lookup', 'search', 'read', 'export', 'import_legacy']);
 // Частые опросы не пишутся в журнал аудита: он остаётся читаемым.
 const UNAUDITED = new Set(['status', 'get', 'job', 'capabilities']);
-const LONG_RUNNING = new Set(['job', 'export', 'import_legacy', 'records', 'stats', 'lookup']);
+const LONG_RUNNING = new Set(['job', 'export', 'import_legacy', 'records', 'stats', 'lookup', 'search', 'read', 'download', 'sticker_pack']);
 const codes = new Set(['AUTH_REQUIRED', 'RATE_LIMITED', 'CHALLENGE_REQUIRED', 'UNSUPPORTED', 'INVALID_INPUT', 'INVALID_REQUEST', 'INVALID_PROVIDER', 'INVALID_OPERATION', 'INVALID_STATE', 'INVALID_RESULT', 'IDEMPOTENCY_CONFLICT', 'NOT_FOUND', 'STATE_BUSY', 'OUTPUT_EXISTS', 'BUSY', 'LINK_PATH_DENIED', 'UNSAFE_PATH', 'OUTPUT_WORKSPACE_REQUIRED', 'QUEUE_LIMIT', 'STATE_LIMIT', 'BROKER_CLOSED', 'CANCELLED', 'PROVIDER_UNAVAILABLE', 'ADAPTER_FAILED', 'DEADLINE_EXCEEDED', 'DAEMON_UNAVAILABLE', 'DAEMON_TIMEOUT', 'DAEMON_START_FAILED', 'DAEMON_BOOT_BUSY', 'DAEMON_BOOT_LOCK_INVALID', 'DAEMON_TOKEN_INVALID', 'OWN_DAEMON_RESTART_REQUIRED', 'RESEARCH_STATE_PRIVATE_FAILED', 'RESEARCH_FRAME_TOO_LARGE', 'POLICY_DENIED', 'PLAN_EXPIRED', 'CONFIRMATION_REQUIRED', 'CURSOR_STALE', 'INDEX_REBUILDING', 'ACCOUNT_RESTRICTED', 'INDEX_UNAVAILABLE']);
 export function safeResearchError(error) {
   // Ошибки ядра оркестрации несут проверенные статичные тексты — их можно отдавать целиком.
@@ -29,7 +29,7 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
  * broker — прежний брокер заданий (submit/get/cancel); orchestrator — ядро оркестрации (необязательно для старых вызывающих);
  * audit — журнал аудита.
  */
-export async function listenResearchDaemon({ broker, orchestrator, audit, pipePath, token, sourceHash, onShutdown }) {
+export async function listenResearchDaemon({ broker, orchestrator, stickerPack, audit, pipePath, token, sourceHash, onShutdown }) {
   const sockets = new Set();
   let stopping = false;
   let submissions = 0;
@@ -87,6 +87,14 @@ export async function listenResearchDaemon({ broker, orchestrator, audit, pipePa
           } else if (request.method === 'capabilities') {
             if (Object.keys(params).length) throw researchError('INVALID_INPUT');
             result = await broker.capabilities();
+          } else if (request.method === 'sticker_pack') {
+            if (typeof stickerPack !== 'function') throw new OrchError('UNSUPPORTED', 'This daemon does not support Telegram sticker packs.');
+            if (stopping) throw researchError('BUSY');
+            socket.once('close', disconnected);
+            if (socket.destroyed) disconnected();
+            submissions++;
+            try { result = await stickerPack(params, { signal: controller.signal }); }
+            finally { submissions--; socket.removeListener('close', disconnected); }
           } else if (ORCHESTRATED.has(request.method)) {
             if (!orchestrator) throw researchError('INVALID_INPUT');
             if (stopping) throw researchError('BUSY');
@@ -94,6 +102,63 @@ export async function listenResearchDaemon({ broker, orchestrator, audit, pipePa
             if (socket.destroyed) disconnected();
             try { result = await orchestrator[request.method === 'job_control' ? 'jobControl' : request.method === 'import_legacy' ? 'importLegacy' : request.method](params, { signal: controller.signal }); }
             finally { socket.removeListener('close', disconnected); }
+          } else if (request.method === 'download') {
+            if (stopping) throw researchError('BUSY');
+            if (Object.keys(params).some(key => !['url', 'urls', 'idempotencyKey', 'waitSeconds'].includes(key)) || Boolean(params.url) === Boolean(params.urls)) {
+              throw new OrchError('INVALID_INPUT', 'Provide exactly one of url or urls plus idempotencyKey.', { recovery: 'Pass url or urls with idempotencyKey.' });
+            }
+            const list = params.url ? [params.url] : params.urls;
+            if (!Array.isArray(list) || !list.length || list.length > 50 || list.some(item => typeof item !== 'string')) {
+              throw new OrchError('INVALID_INPUT', 'urls must contain 1..50 strings.', { recovery: 'Pass 1..50 HTTPS post URLs.' });
+            }
+            const detectProvider = value => {
+              let u;
+              try { u = new URL(value); } catch { throw new OrchError('INVALID_INPUT', 'Invalid URL.', { recovery: 'Use a valid HTTPS post URL.' }); }
+              const host = u.hostname.toLowerCase();
+              if (u.protocol !== 'https:' || u.username || u.password || u.port) throw new OrchError('INVALID_INPUT', 'URL must be HTTPS without credentials.', { recovery: 'Use first-party HTTPS URLs.' });
+              if (['t.me', 'telegram.me', 'www.t.me', 'www.telegram.me'].includes(host)) return 'telegram';
+              if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'].includes(host)) return 'x';
+              if (['instagram.com', 'www.instagram.com'].includes(host)) return 'instagram';
+              throw new OrchError('INVALID_INPUT', 'Unsupported URL host.', { recovery: 'Use t.me, x.com or instagram.com URLs.' });
+            };
+            const provider = detectProvider(list[0]);
+            if (list.some(item => detectProvider(item) !== provider)) {
+              throw new OrchError('INVALID_INPUT', 'All URLs in one social_download call must share one provider.', { recovery: 'Group URLs by platform.' });
+            }
+            if (orchestrator) { orchestrator.authorizeSubmit('download'); audited = true; }
+            const waitMs = (Number.isSafeInteger(params.waitSeconds) && params.waitSeconds >= 0 && params.waitSeconds <= 120 ? params.waitSeconds : 60) * 1000;
+            socket.once('close', disconnected);
+            if (socket.destroyed) disconnected();
+            submissions++;
+            try {
+              let current = await broker.submit({
+                provider,
+                operation: 'download',
+                input: { ...(params.url ? { url: params.url } : { urls: list }), limit: list.length, pageSize: Math.min(50, list.length), deadlineMs: 180000 },
+                idempotencyKey: params.idempotencyKey,
+              }, { signal: controller.signal });
+              const stopWait = Date.now() + waitMs;
+              while (['queued', 'running'].includes(current.state) && Date.now() < stopWait && !controller.signal.aborted) {
+                await new Promise(resolve => {
+                  const t = setTimeout(resolve, 250);
+                  controller.signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+                });
+                if (controller.signal.aborted) break;
+                current = await broker.get(current.id);
+              }
+              result = {
+                ok: true,
+                data: {
+                  jobId: current.id,
+                  provider,
+                  state: current.state,
+                  outputDirectory: current.outputDirectory ?? null,
+                  files: current.result?.files ?? [],
+                  count: current.result?.count ?? 0,
+                  ...(current.error ? { jobError: current.error } : {}),
+                },
+              };
+            } finally { submissions--; socket.removeListener('close', disconnected); }
           } else if (request.method === 'submit') {
             if (stopping) throw researchError('BUSY');
             if (params.operation === 'join_chat') throw researchError('INVALID_INPUT');
@@ -133,7 +198,7 @@ export async function listenResearchDaemon({ broker, orchestrator, audit, pipePa
   return { server, async close() { for (const socket of sockets) socket.destroy(); await new Promise((resolve) => server.close(resolve)); } };
 }
 
-export async function callResearchDaemon({ pipePath, token, expectedSourceHash, method, params = {}, timeoutMs = 35000, signal }) {
+export async function callResearchDaemon({ pipePath, token, expectedSourceHash, method, params = {}, timeoutMs = 35000, signal, onDispatch }) {
   if (signal?.aborted) throw researchError('CANCELLED');
   const id = randomUUID();
   const challenge = randomBytes(32).toString('hex');
@@ -173,6 +238,7 @@ export async function callResearchDaemon({ pipePath, token, expectedSourceHash, 
           const frame = JSON.stringify(request) + '\n';
           if (Buffer.byteLength(frame) > MAX_FRAME_BYTES) throw researchError('RESEARCH_FRAME_TOO_LARGE');
           socket.write(frame);
+          onDispatch?.();
           return;
         }
         if (response.error) done(Object.assign(researchError(response.error.code), { recovery: response.error.recovery, details: response.error }));

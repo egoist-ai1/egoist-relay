@@ -80,8 +80,11 @@ let updateCallback: OnApiUpdate;
 let localApiRequestsQueue: { fnName: any; args: any; deferred: Deferred<any> }[] = [];
 let apiRequestsQueue: { fnName: any; args: any; deferred: Deferred<any> }[] = [];
 let isInited = false;
+let hasRejectedApiId = false;
+let currentInitRequest: Promise<boolean> | undefined;
 
 export async function initApi(onUpdate: OnApiUpdate, initialArgs: ApiInitialArgs) {
+  if (hasRejectedApiId) return;
   updateCallback = onUpdate;
 
   if (!isMasterTab) {
@@ -110,10 +113,27 @@ export async function initApi(onUpdate: OnApiUpdate, initialArgs: ApiInitialArgs
     }
   }
 
-  return makeRequest({
+  let resolvedArgs = initialArgs;
+  if (IS_TAURI && !initialArgs.cdnWsEndpoint) {
+    const cdnWsEndpoint = await import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<{ url: string; token: string }>('relay_telegram_cdn_endpoint'))
+      .catch(() => undefined);
+    if (cdnWsEndpoint) {
+      resolvedArgs = { ...initialArgs, cdnWsEndpoint };
+    }
+  }
+
+  const initRequest = currentInitRequest = makeRequest({
     type: 'initApi',
-    args: [initialArgs, savedLocalDb],
-  }).then(() => {
+    args: [resolvedArgs, savedLocalDb],
+  });
+  return initRequest.then((isConnected) => {
+    if (initRequest !== currentInitRequest || hasRejectedApiId) return;
+    if (isConnected === false) {
+      handleApiIdRejection();
+      return;
+    }
+
     isInited = true;
 
     apiRequestsQueue.forEach((request) => {
@@ -130,6 +150,14 @@ export async function initApi(onUpdate: OnApiUpdate, initialArgs: ApiInitialArgs
     });
     localApiRequestsQueue = [];
   });
+}
+
+function handleApiIdRejection() {
+  hasRejectedApiId = true;
+  isInited = false;
+  [...apiRequestsQueue, ...localApiRequestsQueue].forEach(({ deferred }) => deferred.resolve(undefined));
+  apiRequestsQueue = [];
+  localApiRequestsQueue = [];
 }
 
 export function updateLocalDb(name: keyof LocalDb, prop: string, value: any) {
@@ -162,6 +190,8 @@ export function setShouldEnableDebugLog(value: boolean) {
 export function callApiLocal<T extends keyof Methods>(
   fnName: T, ...args: MethodArgs<T>
 ): EnsurePromise<MethodResponse<T>> {
+  if (hasRejectedApiId) return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;
+
   if (!isInited) {
     if (NO_QUEUE_BEFORE_INIT.has(fnName)) {
       return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;
@@ -206,6 +236,8 @@ export function callApiLocal<T extends keyof Methods>(
 }
 
 export function callApi<T extends keyof Methods>(fnName: T, ...args: MethodArgs<T>): EnsurePromise<MethodResponse<T>> {
+  if (hasRejectedApiId) return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;
+
   if (!isInited && isMasterTab) {
     if (NO_QUEUE_BEFORE_INIT.has(fnName)) {
       return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;
@@ -290,6 +322,12 @@ function subscribeToWorker(onUpdate: OnApiUpdate) {
 
           payload.updates.forEach((update) => {
             try {
+              if (
+                update['@type'] === 'updateConnectionState'
+                && update.connectionState === 'connectionStateApiIdRejected'
+              ) {
+                handleApiIdRejection();
+              }
               onUpdate(update);
             } catch (err: any) {
               handleError(err);
@@ -389,6 +427,8 @@ function makeRequestToMaster(message: {
   return promise;
 }
 
+function makeRequest(message: Extract<OriginPayload, { type: 'initApi' }>): Promise<boolean>;
+function makeRequest(message: OriginPayload): Promise<MethodResponse<keyof Methods>>;
 function makeRequest(message: OriginPayload) {
   const messageId = generateUniqueId();
   const payload: OriginPayload = {
@@ -399,7 +439,7 @@ function makeRequest(message: OriginPayload) {
   const requestState = { messageId } as RequestState;
 
   // Re-wrap type because of `postMessage`
-  const promise = new Promise<MethodResponse<keyof Methods>>((resolve, reject) => {
+  const promise = new Promise<MethodResponse<keyof Methods> | boolean>((resolve, reject) => {
     Object.assign(requestState, { resolve, reject });
   });
 
@@ -442,6 +482,7 @@ function setupHealthCheck() {
 }
 
 async function ensureWorkerPing() {
+  if (hasRejectedApiId) return;
   let isResolved = false;
 
   try {

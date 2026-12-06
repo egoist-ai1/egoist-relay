@@ -134,6 +134,8 @@
 .xStatus {
   --service-panel-padding: clamp(1rem, 4vw, 1.75rem);
 
+  position: relative;
+
   flex-shrink: 0;
 
   width: min(100%, 34rem);
@@ -147,6 +149,38 @@
   background: var(--relay-shell-surface);
 
   animation: serviceStatusEnter var(--dur-fast) var(--ease-standard) both;
+
+  &::before,
+  &::after {
+    pointer-events: none;
+    content: '';
+
+    position: absolute;
+
+    width: var(--grid-mark, 0.75rem);
+    height: var(--grid-mark, 0.75rem);
+
+    opacity: 0.85;
+    background:
+      linear-gradient(
+        var(--grid-ink, var(--relay-shell-border-strong)),
+        var(--grid-ink, var(--relay-shell-border-strong))
+      ) center / 100% var(--grid-line, 0.0625rem) no-repeat,
+      linear-gradient(
+        var(--grid-ink, var(--relay-shell-border-strong)),
+        var(--grid-ink, var(--relay-shell-border-strong))
+      ) center / var(--grid-line, 0.0625rem) 100% no-repeat;
+  }
+
+  &::before {
+    top: 0.5rem;
+    left: 0.5rem;
+  }
+
+  &::after {
+    right: 0.5rem;
+    bottom: 0.5rem;
+  }
 }
 
 .serviceIntro {
@@ -186,11 +220,13 @@
 .serviceTitle {
   margin: 0;
 
+  font-family: var(--font-family-display);
   font-size: 1.375rem;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-normal);
   line-height: 1.25;
   color: var(--relay-shell-text);
   text-wrap: balance;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 

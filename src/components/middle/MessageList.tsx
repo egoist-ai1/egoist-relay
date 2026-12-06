@@ -30,7 +30,6 @@ import {
 } from '../../global/helpers';
 import {
   selectBot,
-  selectCanTranslateChat,
   selectChat,
   selectChatEphemeralMessages,
   selectChatFullInfo,
@@ -50,7 +49,6 @@ import {
   selectPerformanceSettingsValue,
   selectTabState,
   selectTopic,
-  selectTranslationLanguage,
   selectUser,
   selectUserFullInfo,
 } from '../../global/selectors';
@@ -164,9 +162,6 @@ type StateProps = {
   hasCustomGreeting?: boolean;
   isAppConfigLoaded?: boolean;
   monoforumChannelId?: string;
-  canTranslate?: boolean;
-  translationLanguage?: string;
-  shouldAutoTranslate?: boolean;
   isActive?: boolean;
   canManageBotForumTopics?: boolean;
   shouldScrollToBottom?: boolean;
@@ -275,9 +270,6 @@ const MessageList = ({
   hasCustomGreeting,
   monoforumChannelId,
   isAppConfigLoaded,
-  canTranslate,
-  translationLanguage,
-  shouldAutoTranslate,
   reactionPollingPause,
   isQuickPreview,
   onIntersectPinnedMessage,
@@ -285,7 +277,7 @@ const MessageList = ({
 }: OwnProps & StateProps) => {
   const {
     loadViewportMessages, setScrollOffset, loadSponsoredMessages, loadMessageReactions, copyMessagesByIds,
-    loadMessageViews, loadPeerStoriesByIds, loadFactChecks, requestChatTranslation, restoreDeletedMessages,
+    loadMessageViews, loadPeerStoriesByIds, loadFactChecks, restoreDeletedMessages,
   } = getActions();
 
   const containerRef = useRef<HTMLDivElement>();
@@ -475,12 +467,6 @@ const MessageList = ({
   useSyncEffect(() => {
     memoFocusingIdRef.current = focusingId;
   }, [focusingId]);
-
-  // Enable auto translation for the chat if it's available
-  useEffect(() => {
-    if (!shouldAutoTranslate || !canTranslate) return;
-    requestChatTranslation({ chatId, toLanguageCode: translationLanguage });
-  }, [shouldAutoTranslate, canTranslate, translationLanguage, chatId]);
 
   useNativeCopySelectedMessages(isActive, chatId, threadId, type, copyMessagesByIds);
 
@@ -1481,9 +1467,6 @@ export default memo(withGlobal<OwnProps>(
     const isAppConfigLoaded = global.isAppConfigLoaded;
 
     const monoforumChannelId = selectMonoforumChannel(global, chatId)?.id;
-    const canTranslate = selectCanTranslateChat(global, chatId) && !chatFullInfo?.isTranslationDisabled;
-    const shouldAutoTranslate = chat?.hasAutoTranslation;
-    const translationLanguage = selectTranslationLanguage(global);
 
     const currentMessageList = selectCurrentMessageList(global);
     const isActive = currentMessageList && currentMessageList.chatId === chatId
@@ -1536,9 +1519,6 @@ export default memo(withGlobal<OwnProps>(
       hasCustomGreeting,
       isAppConfigLoaded,
       monoforumChannelId,
-      canTranslate,
-      translationLanguage,
-      shouldAutoTranslate,
       canManageBotForumTopics: chat.isBotForum && user?.canManageBotForumTopics,
       shouldScrollToBottom,
       reactionPollingPause: global.reactionPollingPause,

@@ -162,6 +162,7 @@ export function buildLagomVariables(roles: LagomRoles): Record<string, string> {
     '--color-warning': warning,
     '--color-links': text,
     '--color-own-links': text,
+    '--color-focus': text,
     '--color-placeholders': textMuted,
     '--color-list-icon': textSoft,
     '--color-gray': textMuted,

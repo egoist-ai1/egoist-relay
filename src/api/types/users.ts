@@ -2,6 +2,7 @@ import type { API_CHAT_TYPES } from '../../config';
 import type { ApiBotInfo } from './bots';
 import type { ApiBusinessIntro, ApiBusinessLocation, ApiBusinessWorkHours } from './business';
 import type { ApiAudio, ApiDocument, ApiFormattedText, ApiPhoto } from './messages';
+import type { ApiWallpaper } from './misc';
 import type {
   ApiBotVerification,
   ApiEmojiStatusType,
@@ -93,6 +94,8 @@ export interface ApiUserFullInfo {
   noForwardsMyEnabled?: boolean;
   noForwardsPeerEnabled?: boolean;
   isUnofficialSecurityRisk?: boolean;
+  wallpaper?: ApiWallpaper;
+  isWallpaperOverridden?: boolean;
 }
 
 export type ApiUserType = 'userTypeBot' | 'userTypeRegular' | 'userTypeDeleted' | 'userTypeUnknown';

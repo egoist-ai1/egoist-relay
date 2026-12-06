@@ -345,9 +345,10 @@ class TelegramClient {
 
     this.session.setAuthKey(this._sender.authKey);
     // `_initWith` is used to announce our API layer to the server
-    await this._sender.send(this._initWith(
+    const config = await this._sender.send(this._initWith(
       new Api.help.GetConfig(),
     ));
+    if (config instanceof Api.Config) this._config = config;
 
     if (!this._loopStarted) {
       this._updateLoop();
@@ -356,10 +357,13 @@ class TelegramClient {
     this._connectedDeferred.resolve();
     this._isSwitchingDc = false;
 
-    // Prepare file connection on current DC to speed up initial media loading
-    void this.getSender(this.session.dcId, 0, this.isPremium)
-      .then((sender) => this.releaseExportedSender(sender))
-      .catch(() => this._log.debug('Media connection warmup failed'));
+    // Прогрев медиа-соединений на домашнем DC (дополнительное для Premium) ускоряет первую загрузку фото и видео
+    const warmupIndexes = this.isPremium ? [0, 1] : [0];
+    warmupIndexes.forEach((index) => {
+      void this.getSender(this.session.dcId, index, this.isPremium)
+        .then((sender) => this.releaseExportedSender(sender))
+        .catch(() => this._log.debug('Media connection warmup failed'));
+    });
   }
 
   async _initSession() {
@@ -419,6 +423,7 @@ class TelegramClient {
 
     while (!this._destroyed) {
       await pingTimer.sleep(PING_INTERVAL);
+      if (this._destroyed) break;
       if (sender.isReconnecting || this._isSwitchingDc) {
         lastPongAt = undefined;
         hasNetworkChanged = false;
@@ -539,7 +544,7 @@ class TelegramClient {
      * Disconnects all senders and removes all handlers
      * @returns {Promise<void>}
      */
-  destroy() {
+  destroy({ shouldKeepSession }: { shouldKeepSession?: boolean } = {}) {
     this._destroyed = true;
 
     try {
@@ -549,7 +554,7 @@ class TelegramClient {
       // Do nothing
     }
 
-    this.session.delete();
+    if (!shouldKeepSession) this.session.delete();
     this._eventBuilders = [];
   }
 
@@ -1235,7 +1240,7 @@ class TelegramClient {
 
   async invoke<R extends Api.AnyRequest>(
     request: R, dcId?: number, abortSignal?: AbortSignal, shouldRetryOnTimeout?: boolean,
-    isResearchRequest?: boolean,
+    isResearchRequest?: boolean, shouldNotResend?: boolean,
   ): Promise<R['__response']> {
     if (request.classType !== 'request') {
       throw new Error('You can only invoke MTProtoRequests');
@@ -1266,7 +1271,7 @@ class TelegramClient {
       await this._connectedDeferred.promise;
     }
 
-    const state = new RequestState(request, abortSignal, isResearchRequest);
+    const state = new RequestState(request, abortSignal, isResearchRequest, shouldNotResend);
     if (isResearchRequest && abortSignal) {
       const onAbort = () => {
         const hasBeenSent = state.msgId !== undefined;
@@ -1390,19 +1395,11 @@ class TelegramClient {
     return undefined;
   }
 
-  async loadConfig() {
-    if (!this._config) {
-      this._config = await this.invoke(new Api.help.GetConfig());
-    }
-  }
-
   async start(authParams: UserAuthParams, onConnected?: NoneToVoidFunction) {
     if (!this.isConnected()) {
       await this.connect();
     }
     onConnected?.();
-
-    this.loadConfig();
 
     if (await checkAuthorization(this, authParams.shouldThrowIfUnauthorized)) {
       return;

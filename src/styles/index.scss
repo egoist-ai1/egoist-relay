@@ -83,19 +83,26 @@ pre, code, kbd, samp, .monospace, [class*="monospace"] {
   letter-spacing: 0 !important;
 }
 
-/* Display typography stays with headings and brand elements */
-h1, h2, h3, h4, h5, h6,
+/* Display typography stays restrained on major screen & section headers */
+h1, h2,
+.modal-title,
+.section-heading,
+.settings-item-header {
+  font-family: var(--font-family-display);
+  font-weight: var(--font-weight-normal);
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+}
+
+h3, h4, h5, h6,
 .title,
 .modal-header,
-.modal-title,
 .chat-title,
 .peer-title,
 .MiddleHeader .title,
 .Titlebar,
 .titlebar-brand,
 .item-group-title,
-.section-heading,
-.settings-item-header,
 .picker-header,
 .tab,
 .tabs-tab,
@@ -784,16 +791,16 @@ html:is(.theme-dark, .theme-light) {
       border-radius: 10px !important;
 
       font-family: var(--font-family) !important;
-      font-size: 0.6875rem !important;
+      font-size: 0.75rem !important;
       font-weight: var(--font-weight-medium) !important;
       color: var(--color-text) !important;
       text-shadow: none !important;
       text-transform: none !important;
       letter-spacing: normal !important;
 
-      background: color-mix(in srgb, var(--color-background-secondary) 85%, transparent) !important;
-      -webkit-backdrop-filter: blur(10px) !important;
-      backdrop-filter: blur(10px) !important;
+      background: var(--color-background-secondary) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
       box-shadow: 0 1px 4px var(--color-light-shadow) !important;
     }
 
@@ -1119,10 +1126,9 @@ html:is(.theme-dark, .theme-light) {
     }
   }
 
-  /* Dual Avatars & 2-Lane Strict Chat Alignment*/
+  /* Incoming Avatar & 2-Lane Chat Alignment */
   .Message:not(.channel-post) {
-    > .Avatar.message-avatar-incoming,
-    > .Avatar.message-avatar-own {
+    > .Avatar.message-avatar-incoming {
       position: relative !important;
       z-index: 2 !important;
       top: auto !important;
@@ -1194,13 +1200,6 @@ html:is(.theme-dark, .theme-light) {
     margin-left: auto !important;
     padding-right: 0.5rem !important;
     padding-left: 0.5rem !important;
-
-    > .Avatar.message-avatar-own {
-      cursor: pointer !important;
-      order: 10 !important;
-      margin-right: 0 !important;
-      margin-left: 0.25rem !important;
-    }
 
     > .message-content-wrapper {
       display: flex !important;
@@ -1298,7 +1297,6 @@ html:is(.theme-dark, .theme-light) {
 
     .media-inner:not(.RoundVideo):not(.sticker-message > .content-inner > .media-inner),
     &.media-inner:not(.RoundVideo):not(.sticker-message > .content-inner > .media-inner) {
-      width: auto !important;
       max-width: var(--custom-emoji-size, 100%) !important;
       min-height: 0 !important;
       max-height: none !important;
@@ -1314,6 +1312,10 @@ html:is(.theme-dark, .theme-light) {
       &::before {
         content: none !important;
         display: none !important;
+      }
+
+      &:where(:not(.custom-emoji)) {
+        width: auto !important;
       }
     }
   }
@@ -1338,12 +1340,15 @@ html:is(.theme-dark, .theme-light) {
 
   .AnimatedEmoji,
   .Sticker {
-    width: auto !important;
     min-height: 0 !important;
     max-height: none !important;
 
-    &.media-inner {
+    // Кастомный эмодзи сохраняет заданный размер, когда превью ещё отсутствует.
+    &:where(:not(.custom-emoji)) {
       width: auto !important;
+    }
+
+    &.media-inner {
       min-height: 0 !important;
       max-height: none !important;
       margin: 0 !important;
@@ -1351,6 +1356,10 @@ html:is(.theme-dark, .theme-light) {
       &::before {
         content: none !important;
         display: none !important;
+      }
+
+      &:where(:not(.custom-emoji)) {
+        width: auto !important;
       }
     }
   }
@@ -2157,19 +2166,63 @@ html:is(.theme-dark, .theme-light) {
   }
 }
 
-/* Цвета пиров в тёмных темах нейтрализованы; в светлых остаются цветами платформы (решение F-18 за владельцем) */
-html.theme-dark {
-  [class*="peer-color-"] {
-    --accent-color: #FFFFFF !important;
-    --bar-gradient: #FFFFFF !important;
+// Графит Lagom оставляет цвета Telegram внутри списка и открытого чата.
+$lagom-variants: ":is(.theme-variant-lagom-dark, .theme-variant-lagom-light)";
+$graphite-chat-content:
+  "#{$lagom-variants} body.is-windows :is(#LeftColumn-main, .MiddleHeader, .MessageList) *";
+
+html:is(.theme-variant-lagom-dark, .theme-variant-lagom-light) {
+  [class*="peer-color-"]:not(:where(#{$graphite-chat-content})) {
+    --accent-color: var(--color-text) !important;
+    --bar-gradient: var(--color-text) !important;
   }
 
   @for $i from 0 through 25 {
-    .peer-color-#{$i} {
-      --accent-color: #FFFFFF !important;
-      --bar-gradient: #FFFFFF !important;
+    .peer-color-#{$i}:not(:where(#{$graphite-chat-content})) {
       --accent-background-color: rgba(var(--color-text-rgb), 0.08) !important;
       --accent-background-active-color: rgba(var(--color-text-rgb), 0.14) !important;
+    }
+  }
+}
+
+:is(.theme-variant-lagom-dark, .theme-variant-lagom-light) body.is-windows #MiddleColumn .MessageList {
+  .sticky-date > [dir] {
+    --chat-date-backdrop: none;
+
+    padding-inline: var(--space-3) !important;
+    border-color: transparent !important;
+    border-radius: var(--radius-pill) !important;
+
+    font-size: 0.75rem !important;
+    color: var(--color-message-meta-own) !important;
+
+    background: var(--color-background-secondary-accent) !important;
+    box-shadow: none !important;
+  }
+
+  .sticky-date.interactive:hover > [dir] {
+    background: var(--color-chat-active) !important;
+  }
+
+  .Message:not(.channel-post) .message-content:not(.custom-shape, .emoji-only) {
+    border-color: transparent !important;
+    box-shadow: none !important;
+
+    &.has-solid-background:not(.media) {
+      border-radius:
+        var(--border-top-left-radius) var(--border-top-right-radius)
+        var(--border-bottom-right-radius) var(--border-bottom-left-radius) !important;
+    }
+
+    .sender-title {
+      color: color-mix(in srgb, var(--accent-color) 45%, var(--color-text)) !important;
+    }
+
+    .MessageMeta,
+    .message-time,
+    .message-views {
+      color: var(--color-message-meta-own) !important;
+      opacity: 1;
     }
   }
 }
@@ -2256,8 +2309,7 @@ html.theme-dark {
 /* Message Selection Mode: inverse fill (primary) with a contrasting checkmark*/
 .message-select-control {
   border: 2px solid rgba(var(--color-text-rgb), 0.5) !important;
-  background: color-mix(in srgb, var(--color-background) 35%, transparent) !important;
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--color-background) 85%, transparent) !important;
   transition: opacity 0.15s ease-in-out !important;
 
   &.is-selected,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "1.11.11",
+  "version": "1.13.0",
   "scope": "Pinned dependency source locations and delivered inputs; URLs have not been downloaded or independently availability-probed by this command",
   "npm": [
     {
@@ -1353,14 +1353,6 @@
       "license": "MIT",
       "sourceArchive": "https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.11.tgz",
       "integrity": "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==",
-      "developmentOnly": false
-    },
-    {
-      "package": "node_modules/@fontsource-variable/inter",
-      "version": "5.3.0",
-      "license": "OFL-1.1",
-      "sourceArchive": "https://registry.npmjs.org/@fontsource-variable/inter/-/inter-5.3.0.tgz",
-      "integrity": "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==",
       "developmentOnly": false
     },
     {
@@ -8945,7 +8937,7 @@
     },
     {
       "name": "egoist_relay",
-      "version": "1.11.11"
+      "version": "1.13.0"
     },
     {
       "name": "either",
@@ -12682,14 +12674,6 @@
       "sourceArchive": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp.tar.gz",
       "licenseFile": "runtime/YT-DLP-THIRD-PARTY-LICENSES.txt",
       "state": "exact upstream source location recorded; standalone dependencies not vendored"
-    },
-    {
-      "name": "whisper.cpp",
-      "version": "1.9.4",
-      "commit": "927cfce34f31707e17f2bff35c349632fb9e2c3a",
-      "sourceArchive": "https://github.com/ggml-org/whisper.cpp/archive/927cfce34f31707e17f2bff35c349632fb9e2c3a.tar.gz",
-      "licenseFile": "runtime/transcription/WHISPER-LICENSE.txt",
-      "state": "exact upstream source location recorded; UTF-8 binary manifest derivation documented in runtime provenance"
     },
     {
       "name": "FFmpeg",

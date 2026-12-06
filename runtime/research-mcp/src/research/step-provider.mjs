@@ -9,12 +9,12 @@ import { NO_ADVERT, parseBridgeAdvert } from './bridge-features.mjs';
 import { assertPrivatePeerAllowed } from './private-peer.mjs';
 
 const OPERATIONS = {
-  telegram: ['discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download', 'probe', 'comments', 'topics', 'similar_channels', 'invite_preview'],
+  telegram: ['discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download', 'probe', 'comments', 'topics', 'similar_channels', 'invite_preview', 'transcribe_audio'],
   x: ['discover', 'profile', 'read', 'search', 'channel_history', 'chat_export', 'download', 'article', 'read_thread'],
   instagram: ['discover', 'profile', 'read', 'search', 'channel_history', 'chat_export', 'download', 'read_thread'],
 };
-export const LOOKUP_OPERATIONS = Object.freeze(['invite_preview', 'similar_channels', 'topics', 'comments']);
-const READY_TTL_MS = 2000;
+export const LOOKUP_OPERATIONS = Object.freeze(['invite_preview', 'similar_channels', 'topics', 'comments', 'transcribe_audio']);
+const READY_TTL_MS = 3000;
 const MAX_TEXT_BYTES = 4 * 1024 ** 2;
 const MAX_UNIX_SECONDS = 4102444800;
 const MAX_MESSAGE_ID = 2147483647;
@@ -149,10 +149,15 @@ export function createBridgeStepProvider({ provider, bridge, gate = createProvid
       if (provider !== 'telegram' || !LOOKUP_OPERATIONS.includes(operation) || !advert.features.has(operation)) throw failure('UNSUPPORTED');
       if (!boundedInt(limit, 1, 100)) throw failure('INVALID_REQUEST');
       const input = { limit, pageSize: limit, deadlineMs };
-      if (operation === 'comments') input.url = url; else input.channel = channel;
+      if (operation === 'comments' || operation === 'transcribe_audio') input.url = url; else input.channel = channel;
       if (operation === 'topics' && query !== undefined) input.query = query;
       if (cursor !== undefined && (operation === 'topics' || operation === 'comments')) input.cursor = cursor;
       return (await runCollect({ operation, input, accountScope, signal, limit })).step;
+    },
+    /** Живой поиск или чтение поста/треда/статьи через мост Relay с полной проверкой контракта. */
+    async collect({ operation, input, limit, accountScope, signal }) {
+      const normalized = normalizeRequest({ provider, operation, input: { limit, pageSize: Math.min(100, limit), ...input } }).input;
+      return (await runCollect({ operation, input: normalized, accountScope, signal, limit })).step;
     },
   };
 

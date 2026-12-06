@@ -56,6 +56,7 @@ export async function connectResearch({ allowStart = true, allowStale = false } 
     method,
     params,
     signal: options.signal,
+    onDispatch: options.onDispatch,
     ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
   });
   const checkedStatus = async () => {

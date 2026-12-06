@@ -203,7 +203,7 @@ const ChatList = ({
     containerRef,
     onOverscroll: handleShowStoryRibbon,
     onReset: handleHideStoryRibbon,
-    isDisabled: isSaved,
+    isDisabled: isSaved || isStoryRibbonShown === undefined,
     isOverscrolled: isStoryRibbonShown,
   });
 

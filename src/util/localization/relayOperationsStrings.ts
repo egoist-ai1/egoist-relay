@@ -2,6 +2,10 @@
 import type { LangKey } from '../../types/language';
 
 const russian: Partial<Record<LangKey, string>> = {
+  RelayTelegramTranscribe: 'В текст',
+  RelayDraftTranscribeFailed: 'Не удалось распознать запись. Попробуйте ещё раз.',
+  RelayDraftTranscribeUnavailable: 'Telegram не предоставил распознавание этой записи.',
+  RelayTranscribeFailed: 'Не удалось расшифровать сообщение. Попробуйте снова.',
   RelayNetTelegramLocalProxyTitle: 'Локальный MTProto',
   RelayNetTelegramLocalProxyEndpoint: '127.0.0.1:{port}',
   RelayNetTelegramLocalProxyHint: 'Подключён по ссылке локального приложения. При отказе доступен '
@@ -40,7 +44,23 @@ const russian: Partial<Record<LangKey, string>> = {
   RelayThemeDark: 'Тёмные темы',
   RelayThemeLight: 'Светлые темы',
   RelayPaletteAppearance: 'Оформление Telegram',
+  RelayPaletteManageGroup: 'Управление текущей группой',
+  RelayPaletteManageChannel: 'Управление текущим каналом',
+  RelayPaletteCreateSticker: 'Создать стикер',
+  RelayEnableChatAutoTranslation: 'Включить автоперевод чата',
+  RelayDisableChatAutoTranslation: 'Выключить автоперевод чата',
+  RelayChatAppearance: 'Оформление',
+  RelayTelegramApiIdRejected: 'Telegram отклонил API ID этой версии Бересты. '
+    + 'Для подключения нужна сборка с действующим API ID.',
+  RelayChatProfileColor: 'Цвет профиля',
+  RelayChatProfileColorDefault: 'Цвет по умолчанию',
+  RelayChatProfileColorChoice: 'Цвет {number}',
+  RelayChatProfileColorBoostLevel: 'Нужен уровень бустов {level}',
+  RelayChatProfileColorBoostChanged: 'Telegram требует больше бустов для этого цвета.',
+  RelayChatProfileColorsUnavailable: 'Палитра Telegram недоступна.',
+  RelayChatProfileColorSaveFailed: 'Не удалось подтвердить изменение цвета профиля.',
   RelayPalettePerformance: 'Быстродействие Telegram',
+  StoryRibbonCreate: 'Создать историю',
 
   RelayOperationSaveAgain: 'Сохранить набор заново',
   RelayOperationSaveRecovery: 'Сохраним свежий набор отдельной операцией. Ранее сохранённые файлы останутся в истории.',
@@ -159,6 +179,10 @@ const russian: Partial<Record<LangKey, string>> = {
   RelayOperationQueuedNotice: 'Задача добавлена. Ход и результат доступны в «Загрузках и пересылках».',
 };
 const english: Partial<Record<LangKey, string>> = {
+  RelayTelegramTranscribe: 'Transcribe',
+  RelayDraftTranscribeFailed: 'Could not transcribe the recording. Try again.',
+  RelayDraftTranscribeUnavailable: 'Telegram did not provide transcription for this recording.',
+  RelayTranscribeFailed: 'Could not transcribe this message. Try again.',
   RelayNetTelegramLocalProxyTitle: 'Local MTProto',
   RelayNetTelegramLocalProxyEndpoint: '127.0.0.1:{port}',
   RelayNetTelegramLocalProxyHint: 'Added from a local application link. Automatic routing is available '
@@ -197,6 +221,7 @@ const english: Partial<Record<LangKey, string>> = {
   RelayThemeDark: 'Dark themes',
   RelayThemeLight: 'Light themes',
   RelayPaletteAppearance: 'Telegram appearance',
+  StoryRibbonCreate: 'Create story',
   RelayPalettePerformance: 'Telegram performance',
 
   RelayOperationSaveAgain: 'Save the set again',

@@ -1,0 +1,7 @@
+{
+  "identifier": "relay-telegram-cdn",
+  "description": "Local WebSocket-to-TCP bridge for Telegram CDN downloads from the bundled main view",
+  "local": true,
+  "webviews": ["main"],
+  "permissions": ["allow-relay-telegram-cdn-endpoint"]
+}

@@ -1,5 +1,6 @@
 import type { TeactNode } from '../../lib/teact/teact';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../lib/teact/teact';
+import { addCallback, removeCallback } from '../../lib/teact/teactn';
 import { getActions, getGlobal, withGlobal } from '../../global';
 
 import type {
@@ -143,12 +144,13 @@ import { getServerTime } from '../../util/serverTime';
 import stopEvent from '../../util/stopEvent';
 import { getUtf8Length } from '../../util/textFormat';
 import windowSize from '../../util/windowSize';
-import { callApi } from '../../api/gramjs';
+import { callApi } from '../../api/gramjs/worker/connector';
 import applyIosAutoCapitalizationFix from '../middle/composer/helpers/applyIosAutoCapitalizationFix';
 import buildAttachment, {
   buildGifAttachment,
   prepareAttachmentsToSend,
 } from '../middle/composer/helpers/buildAttachment';
+import { appendEditorText } from '../middle/composer/helpers/richEditorComposer';
 import { armSendCollapseReserve } from '../middle/helpers/messageListReserves';
 import {
   buildRichMessageFromFormatted,
@@ -842,8 +844,18 @@ const Composer = ({
   const [isSendAsMenuOpen, openSendAsMenu, closeSendAsMenu] = useFlag();
   const [isHoverDisabled, disableHover, enableHover] = useFlag();
 
+  const draftTranscriptionIdRef = useRef<string>();
+  const [isDraftTranscribing, markDraftTranscribing, unmarkDraftTranscribing] = useFlag();
+  const cancelDraftTranscription = useLastCallback(() => {
+    const requestId = draftTranscriptionIdRef.current;
+    if (!requestId) return;
+    draftTranscriptionIdRef.current = undefined;
+    unmarkDraftTranscribing();
+    void callApi('cancelDraftAudioTranscription', requestId).catch(() => undefined);
+  });
   const {
     startRecordingVoice,
+    finishVoiceRecordingForText,
     stopRecordingVoice,
     cancelRecordingVoice,
     pauseRecordingVoice,
@@ -851,11 +863,12 @@ const Composer = ({
     toggleViewOnceEnabled,
     subscribeToRecordingPeaks,
     activeVoiceRecording,
+    finalizedVoiceRecording,
     isRecordingPaused,
     recordButtonRef: mainButtonRef,
     isViewOnceEnabled,
     setIsViewOnceEnabled,
-  } = useVoiceRecording();
+  } = useVoiceRecording(cancelDraftTranscription);
 
   const {
     startRecordingVideo,
@@ -888,17 +901,21 @@ const Composer = ({
   const shouldSendRecordingStatus = isForCurrentMessageList && !isInStoryViewer;
   useInterval(() => {
     sendMessageAction({ type: 'recordAudio' });
-  }, shouldSendRecordingStatus ? activeVoiceRecording && SEND_MESSAGE_ACTION_INTERVAL : undefined);
+  }, shouldSendRecordingStatus && activeVoiceRecording && !finalizedVoiceRecording
+    ? SEND_MESSAGE_ACTION_INTERVAL : undefined);
   useInterval(() => {
     sendMessageAction({ type: 'recordRound' });
   }, shouldSendRecordingStatus ? activeVideoRecording && SEND_MESSAGE_ACTION_INTERVAL : undefined);
 
   useEffect(() => {
     if (!isForCurrentMessageList || isInStoryViewer) return;
-    if (!activeVoiceRecording && !activeVideoRecording) {
+    if ((!activeVoiceRecording || finalizedVoiceRecording) && !activeVideoRecording) {
       sendMessageAction({ type: 'cancel' });
     }
-  }, [activeVoiceRecording, activeVideoRecording, isForCurrentMessageList, isInStoryViewer, sendMessageAction]);
+  }, [
+    activeVoiceRecording, activeVideoRecording, finalizedVoiceRecording,
+    isForCurrentMessageList, isInStoryViewer, sendMessageAction,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -962,41 +979,6 @@ const Composer = ({
     clearAiMessageEditorPendingResult();
   }, [aiMessageEditorPendingResult, chatId, clearDraft,
     clearAiMessageEditorPendingResult, saveDraft, threadId, updateRichMessage]);
-
-  const handleQuickTranslate = useLastCallback(async () => {
-    const currentValue = richEditor.getValue();
-    const formatted = getRichInputAsFormatted(currentValue);
-    if (!formatted || !formatted.text.trim()) {
-      showNotification({ message: 'Введите текст для перевода' });
-      return;
-    }
-
-    const hasCyrillic = /[а-яё]/i.test(formatted.text);
-    const targetLang = hasCyrillic ? 'en' : 'ru';
-
-    try {
-      showNotification({
-        message: targetLang === 'en' ? 'Перевод на английский...' : 'Перевод на русский...',
-      });
-      const result = await callApi('translateText', {
-        text: [formatted],
-        toLanguageCode: targetLang,
-      });
-
-      if (result && result.length > 0) {
-        const translatedFormatted = result[0];
-        updateRichMessage(buildRichMessageFromFormatted(translatedFormatted));
-        saveDraft({ chatId, threadId, text: translatedFormatted });
-        showNotification({
-          message: targetLang === 'en' ? 'Переведено на английский (EN)' : 'Переведено на русский (RU)',
-        });
-      } else {
-        showNotification({ message: 'Не удалось перевести текст' });
-      }
-    } catch {
-      showNotification({ message: 'Ошибка перевода' });
-    }
-  });
 
   const hasQuickReplies = Boolean(quickReplies && Object.keys(quickReplies).length);
 
@@ -1188,6 +1170,66 @@ const Composer = ({
   const isComposerEngaged = isInputHasFocus || isSymbolMenuOpen || isSymbolMenuForced || isBotKeyboardOpen
     || isSendAsMenuOpen || isStoryReactionPickerOpen || Boolean(activeRecording) || attachments.length > 0;
   const isComposerActive = isComposerEngaged || isAttachMenuOpen;
+
+  const canTranscribeVoiceDraft = Boolean(activeVoiceRecording && isInMessageList && isForCurrentMessageList
+    && !isViewOnceEnabled && !isComposerBlocked && !isNeedPremium && !isAccountFrozen && richEditor.isReady);
+  const checkCanInsertVoiceDraft = useLastCallback(() => {
+    const service = document.documentElement.dataset.relayActiveApp;
+    return canTranscribeVoiceDraft && !getGlobal().passcode?.isScreenLocked && (!service || service === 'telegram');
+  });
+  const handleTranscribeVoiceDraft = useLastCallback(async () => {
+    if (!checkCanInsertVoiceDraft() || draftTranscriptionIdRef.current) return;
+    const accountId = getGlobal().currentUserId;
+    if (!accountId) return;
+    const requestId = crypto.randomUUID();
+    const isSameContext = (global: GlobalState) => {
+      const list = selectCurrentMessageList(global);
+      return accountId === global.currentUserId
+        && list?.chatId === chatId && list.threadId === threadId && list.type === messageListType
+        && !global.passcode?.isScreenLocked;
+    };
+    const isCurrent = () => draftTranscriptionIdRef.current === requestId
+      && isSameContext(getGlobal()) && checkCanInsertVoiceDraft();
+    const onContextChange = (global: GlobalState) => {
+      if (draftTranscriptionIdRef.current === requestId && !isSameContext(global)) cancelDraftTranscription();
+    };
+    draftTranscriptionIdRef.current = requestId;
+    markDraftTranscribing();
+    addCallback(onContextChange);
+    try {
+      if (!isCurrent()) return;
+      const recording = await finishVoiceRecordingForText();
+      if (!recording || !isCurrent()) return;
+      const file = new File([recording.blob], VOICE_RECORDING_FILENAME, { type: 'audio/ogg' });
+      const result = await callApi('transcribeDraftAudio', { accountId, file, requestId });
+      if (!isCurrent()) return;
+      if (!result || 'error' in result) {
+        showNotification({
+          message: {
+            key: result?.error === 'empty' ? 'NoWordsRecognized'
+              : result?.error === 'failed' ? 'RelayDraftTranscribeFailed' : 'RelayDraftTranscribeUnavailable',
+          },
+        });
+        return;
+      }
+
+      if (!appendEditorText(richEditor.editor, result.text)) {
+        showNotification({ message: { key: 'RelayDraftTranscribeFailed' } });
+        return;
+      }
+      draftTranscriptionIdRef.current = undefined;
+      unmarkDraftTranscribing();
+      cancelRecordingVoice();
+    } catch {
+      if (isCurrent()) showNotification({ message: { key: 'RelayDraftTranscribeFailed' } });
+    } finally {
+      removeCallback(onContextChange);
+      if (draftTranscriptionIdRef.current === requestId) {
+        draftTranscriptionIdRef.current = undefined;
+        unmarkDraftTranscribing();
+      }
+    }
+  });
 
   const mainButtonState = useDerivedState(() => {
     if (!isComposerEngaged && onForward && !(hasInputContent && !hasAttachments)) {
@@ -1628,7 +1670,7 @@ const Composer = ({
     scheduledAt?: number,
     scheduleRepeatPeriod?: number,
   ) => {
-    if (!validateEphemeralReply()) return;
+    if (draftTranscriptionIdRef.current || !validateEphemeralReply()) return;
 
     if (!currentMessageList && !storyId) {
       return;
@@ -2335,6 +2377,7 @@ const Composer = ({
       || (isRecordingVideoMode ? !canSendRoundVideos : !canSendVoices));
 
   const mainButtonHandler = useLastCallback(() => {
+    if (draftTranscriptionIdRef.current) return;
     switch (mainButtonState) {
       case MainButtonState.Forward:
         onForward?.();
@@ -2397,7 +2440,7 @@ const Composer = ({
   });
 
   let mainButtonContextMenuHandler: typeof handleContextMenu | undefined;
-  if (mainButtonState === MainButtonState.Send && canShowCustomSendMenu) {
+  if (!isDraftTranscribing && mainButtonState === MainButtonState.Send && canShowCustomSendMenu) {
     mainButtonContextMenuHandler = handleContextMenu;
   } else if (mainButtonState === MainButtonState.Record) {
     mainButtonContextMenuHandler = canSwitchRecordMode ? handleRecordModeContextMenu : stopEvent;
@@ -2948,15 +2991,6 @@ const Composer = ({
                         iconName="cash-circle"
                       />
                     )}
-                    <Button
-                      round
-                      faded
-                      className="composer-action-button"
-                      color="translucent"
-                      onClick={handleQuickTranslate}
-                      ariaLabel="Перевести RU ⇄ EN"
-                      iconName="language"
-                    />
                     {Boolean(botKeyboardMessageId) && !activeRecording && !editingMessage && (
                       <>
                         <ResponsiveHoverButton
@@ -2992,6 +3026,9 @@ const Composer = ({
               isPaused={activeVideoRecording ? (isVideoRecordingPaused || isRecordingFinished) : isRecordingPaused}
               canSendOneTimeMedia={canSendOneTimeMedia}
               isViewOnceEnabled={isViewOnceEnabled}
+              finalizedVoice={finalizedVoiceRecording}
+              isTranscribing={isDraftTranscribing}
+              onTranscribe={canTranscribeVoiceDraft ? handleTranscribeVoiceDraft : undefined}
               onPause={activeVideoRecording ? pauseRecordingVideo : pauseRecordingVoice}
               onResume={activeVideoRecording ? resumeRecordingVideo : resumeRecordingVoice}
               onCancel={activeVideoRecording ? discardRecordingVideo : cancelRecordingVoice}
@@ -3008,17 +3045,6 @@ const Composer = ({
               isFrozen={isRecordingFinished}
               getProgress={getProgress}
               getPlaybackEl={renderedVideoRecording?.getPlaybackEl}
-            />
-          )}
-          {hasInputContent && (
-            <Button
-              round
-              faded
-              className="composer-action-button composer-translate-button"
-              color="translucent"
-              onClick={handleQuickTranslate}
-              ariaLabel="Перевести RU ⇄ EN"
-              iconName="language"
             />
           )}
           {((!isComposerBlocked || canSendGifs || canSendStickers) && !isNeedPremium && !isAccountFrozen) && (
@@ -3105,7 +3131,7 @@ const Composer = ({
           Boolean(paidMessagesStars) && 'has-paid-stars',
           isPaidSend && 'paid',
         )}
-        disabled={areRecordingsNotAllowed}
+        disabled={areRecordingsNotAllowed || isDraftTranscribing}
         allowDisabledClick
         noFastClick
         ariaLabel={oldLang(sendButtonAriaLabel)}

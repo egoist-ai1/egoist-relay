@@ -1227,6 +1227,16 @@ const ActionMessageText = ({
         );
       }
 
+      case 'setChatWallPaper':
+        return lang(action.forBoth ? 'RelayActionSetChatWallPaperBoth' : 'RelayActionSetChatWallPaper');
+
+      case 'setChatTheme':
+        return action.emoticon
+          ? `${lang('RelayActionSetChatTheme')} ${action.emoticon}`
+          : action.giftTitle
+            ? `${lang('RelayActionSetChatTheme')}: ${action.giftTitle}`
+            : lang('RelayActionSetChatTheme');
+
       default:
         return lang(UNSUPPORTED_LANG_KEY);
     }

@@ -18,6 +18,7 @@ import useAppLayout from '../../hooks/useAppLayout';
 import useCurrentTimeSignal from '../../hooks/useCurrentTimeSignal';
 import useDerivedState from '../../hooks/useDerivedState';
 import useFlag from '../../hooks/useFlag';
+import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
 import useOldLang from '../../hooks/useOldLang';
 import useControlsSignal, { isMouseInsideControls, registerControlsElement } from './hooks/useControlsSignal';
@@ -30,6 +31,11 @@ import RangeSlider from '../ui/RangeSlider';
 import SeekLine from './SeekLine';
 
 import './VideoPlayerControls.scss';
+
+export type VideoQualityOption = {
+  id: string;
+  label: string;
+};
 
 type OwnProps = {
   storyboardInfo?: StoryboardInfo;
@@ -47,6 +53,9 @@ type OwnProps = {
   volume: number;
   isMuted: boolean;
   playbackRate: number;
+  qualityOptions?: VideoQualityOption[];
+  selectedQualityId?: string;
+  onQualityChange?: (qualityId: string) => void;
   onChangeFullscreen: (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => void;
   onPictureInPictureChange?: () => void;
   onVolumeClick: () => void;
@@ -85,6 +94,9 @@ const VideoPlayerControls: FC<OwnProps> = ({
   volume,
   isMuted,
   playbackRate,
+  qualityOptions,
+  selectedQualityId,
+  onQualityChange,
   isPictureInPictureSupported,
   onChangeFullscreen,
   onVolumeClick,
@@ -96,6 +108,7 @@ const VideoPlayerControls: FC<OwnProps> = ({
   onSeekingChange,
 }) => {
   const [isPlaybackMenuOpen, openPlaybackMenu, closePlaybackMenu] = useFlag();
+  const [isQualityMenuOpen, openQualityMenu, closeQualityMenu] = useFlag();
   const [getCurrentTime] = useCurrentTimeSignal();
   const currentTime = useDerivedState(() => Math.trunc(getCurrentTime()), [getCurrentTime]);
   const [getIsSeeking, setIsSeeking] = useSignal(false);
@@ -114,7 +127,7 @@ const VideoPlayerControls: FC<OwnProps> = ({
 
   useEffect(() => {
     if (!IS_TOUCH_ENV && !isForceMobileVersion) return undefined;
-    if (!isVisible || !isPlaying || isPlaybackMenuOpen || getIsSeeking()) {
+    if (!isVisible || !isPlaying || isPlaybackMenuOpen || isQualityMenuOpen || getIsSeeking()) {
       if (closeTimeoutRef.current) window.clearTimeout(closeTimeoutRef.current);
       return undefined;
     }
@@ -132,7 +145,7 @@ const VideoPlayerControls: FC<OwnProps> = ({
     return () => {
       if (closeTimeoutRef.current) window.clearTimeout(closeTimeoutRef.current);
     };
-  }, [isPlaying, isVisible, setVisibility, isPlaybackMenuOpen, getIsSeeking, isForceMobileVersion]);
+  }, [isPlaying, isVisible, setVisibility, isPlaybackMenuOpen, isQualityMenuOpen, getIsSeeking, isForceMobileVersion]);
 
   useLayoutEffect(() => {
     if (isVisible) {
@@ -148,10 +161,12 @@ const VideoPlayerControls: FC<OwnProps> = ({
   useEffect(() => {
     if (!isVisible) {
       closePlaybackMenu();
+      closeQualityMenu();
     }
-  }, [closePlaybackMenu, isVisible]);
+  }, [closePlaybackMenu, closeQualityMenu, isVisible]);
 
   const lang = useOldLang();
+  const relayLang = useLang();
 
   const handleSeek = useLastCallback((position: number) => {
     setIsSeeking(false);
@@ -218,6 +233,19 @@ const VideoPlayerControls: FC<OwnProps> = ({
           </div>
         )}
         <div className="spacer" />
+        {Boolean(qualityOptions && qualityOptions.length > 1) && (
+          <Button
+            ariaLabel={relayLang('RelayVideoQuality')}
+            size="tiny"
+            color="translucent-white"
+            className="playback-rate"
+            round
+            onClick={openQualityMenu}
+          >
+            {qualityOptions!.find((option) => option.id === selectedQualityId)?.label
+              || relayLang('RelayVideoQualityAuto')}
+          </Button>
+        )}
         <Button
           ariaLabel="Playback rate"
           size="tiny"
@@ -265,11 +293,35 @@ const VideoPlayerControls: FC<OwnProps> = ({
       >
         {PLAYBACK_RATES.map((rate) => (
 
-          <MenuItem disabled={playbackRate === rate} onClick={() => onPlaybackRateChange(rate)}>
+          <MenuItem key={rate} disabled={playbackRate === rate} onClick={() => onPlaybackRateChange(rate)}>
             {`${rate}x`}
           </MenuItem>
         ))}
       </Menu>
+      {Boolean(qualityOptions && qualityOptions.length > 1) && (
+        <Menu
+          isOpen={isQualityMenuOpen}
+          className={buildClassName(
+            'playback-rate-menu quality-menu',
+            !isFullscreenSupported && 'no-fullscreen',
+            !isPictureInPictureSupported && 'no-pip',
+          )}
+          positionX="right"
+          positionY="bottom"
+          autoClose
+          onClose={closeQualityMenu}
+        >
+          {qualityOptions!.map((option) => (
+            <MenuItem
+              key={option.id}
+              disabled={selectedQualityId === option.id}
+              onClick={() => onQualityChange?.(option.id)}
+            >
+              {option.label}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
     </div>
   );
 };

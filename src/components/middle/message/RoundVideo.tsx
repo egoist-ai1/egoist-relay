@@ -15,7 +15,6 @@ import {
   hasMessageTtl,
 } from '../../../global/helpers';
 import { stopCurrentAudio } from '../../../util/audioPlayer';
-import { IS_TAURI } from '../../../util/browser/globalEnvironment';
 import buildClassName from '../../../util/buildClassName';
 import { formatMediaDuration } from '../../../util/dates/oldDateFormat';
 import safePlay from '../../../util/safePlay';
@@ -87,7 +86,7 @@ const RoundVideo: FC<OwnProps> = ({
   const playerRef = useRef<HTMLVideoElement>();
   const circleRef = useRef<SVGCircleElement>();
 
-  const { cancelMediaDownload, openOneTimeMediaModal, transcribeAudio, cancelAudioTranscription } = getActions();
+  const { cancelMediaDownload, openOneTimeMediaModal, transcribeAudio } = getActions();
   const lang = useLang();
 
   const isIntersecting = useIsIntersecting(ref, observeIntersection);
@@ -238,6 +237,7 @@ const RoundVideo: FC<OwnProps> = ({
   });
 
   const handleTranscribe = useLastCallback(() => {
+    onHideTranscription?.(false);
     transcribeAudio({ chatId: message.chatId, messageId: message.id });
   });
 
@@ -259,9 +259,8 @@ const RoundVideo: FC<OwnProps> = ({
   }
 
   const handleButtonClick = useLastCallback(() => {
-    if (isTranscribing && IS_TAURI) {
-      cancelAudioTranscription({ chatId: message.chatId, messageId: message.id });
-    } else if (isTranscriptionError) {
+    if (isTranscribing && !isTranscribed) return;
+    if (isTranscriptionError) {
       handleTranscribe();
     } else if (isTranscribed && onHideTranscription) {
       onHideTranscription(!isTranscriptionHidden);
@@ -361,9 +360,8 @@ const RoundVideo: FC<OwnProps> = ({
           color="translucent"
           onClick={handleButtonClick}
           className={buildClassName('transcribe-button', isTranscribing && 'is-transcribing')}
-          ariaLabel={isTranscribing && IS_TAURI ? lang('RelayTranscribeCancel')
-            : isTranscriptionError ? lang('RelayRetry')
-              : IS_TAURI ? lang('RelayTranscribe') : lang('PremiumPreviewVoiceToText')}
+          ariaLabel={isTranscriptionError ? lang('RelayRetry') : lang('RelayTelegramTranscribe')}
+          disabled={isTranscribing && !isTranscribed}
         >
           {isTranscribed || isTranscriptionError ? (
             <svg
@@ -390,7 +388,7 @@ const RoundVideo: FC<OwnProps> = ({
               strokeLinejoin="round"
               className="transcribe-pulsing-icon"
             >
-              <path d="M6 6l12 12M18 6L6 18" />
+              <path d="M5 12h1m5 0h1m5 0h1" />
             </svg>
           ) : (
             <svg

@@ -3,6 +3,7 @@ import { memo } from '../../../lib/teact/teact';
 
 import buildClassName from '../../../util/buildClassName';
 
+import useLang from '../../../hooks/useLang';
 import useOldLang from '../../../hooks/useOldLang';
 
 import Button from '../../ui/Button';
@@ -11,6 +12,7 @@ type OwnProps = {
   activeTab: SymbolMenuTabs;
   onSwitchTab: (tab: SymbolMenuTabs) => void;
   onRemoveSymbol: () => void;
+  onCreateSticker?: NoneToVoidFunction;
   isAttachmentModal?: boolean;
   canSendPlainText?: boolean;
 };
@@ -34,9 +36,10 @@ const SYMBOL_MENU_TAB_ICONS = {
 };
 
 const SymbolMenuFooter: FC<OwnProps> = ({
-  activeTab, onSwitchTab, onRemoveSymbol, isAttachmentModal, canSendPlainText,
+  activeTab, onSwitchTab, onRemoveSymbol, onCreateSticker, isAttachmentModal, canSendPlainText,
 }) => {
   const lang = useOldLang();
+  const createLabel = useLang()('RelayPaletteCreateSticker');
 
   function renderTabButton(tab: SymbolMenuTabs) {
     return (
@@ -63,6 +66,17 @@ const SymbolMenuFooter: FC<OwnProps> = ({
       {canSendPlainText && renderTabButton(SymbolMenuTabs.Emoji)}
       {!isAttachmentModal && renderTabButton(SymbolMenuTabs.Stickers)}
       {!isAttachmentModal && renderTabButton(SymbolMenuTabs.GIFs)}
+      {activeTab === SymbolMenuTabs.Stickers && onCreateSticker && (
+        <Button
+          className="symbol-delete-button"
+          ariaLabel={createLabel}
+          iconName="add"
+          round
+          faded
+          color="translucent"
+          onClick={onCreateSticker}
+        />
+      )}
 
       {activeTab === SymbolMenuTabs.Emoji && (
         <Button

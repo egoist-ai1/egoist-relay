@@ -70,7 +70,7 @@ pub async fn check_with<C: HttpClient>(
   if decide(&manifest, &version, current)? == Decision::UpToDate {
     return Ok(Check::UpToDate);
   }
-  let installer = asset_by_name(&latest.assets, &manifest.installer.name)?.clone();
+  let installer = asset_by_name(&latest.assets, manifest.installer_name())?.clone();
   Ok(Check::Available(Offer { manifest, version, installer }))
 }
 
@@ -90,13 +90,15 @@ pub async fn prepare<C: HttpClient>(
   env: &InstallEnv<'_>,
   progress: &mut (dyn FnMut(ProgressEvent) + Send),
 ) -> UpdateResult<std::path::PathBuf> {
-  let info = &offer.manifest.installer;
+  let name = offer.manifest.installer_name().to_string();
+  let size = offer.manifest.installer_size();
+  let sha256 = offer.manifest.installer_sha256().to_string();
   let dir = env.dirs.version_dir(&offer.version);
   std::fs::create_dir_all(&dir).map_err(|e| UpdateError::Io(e.to_string()))?;
-  let final_path = dir.join(&info.name);
+  let final_path = dir.join(&name);
   let valid = {
     // Хеширование до гигабайта — не на потоке async-рантайма.
-    let (path, size, sha) = (final_path.clone(), info.size, info.sha256.clone());
+    let (path, sha) = (final_path.clone(), sha256.clone());
     tokio::task::spawn_blocking(move || stage::existing_valid(&path, size, &sha))
       .await
       .map_err(|e| UpdateError::Io(e.to_string()))?
@@ -105,15 +107,14 @@ pub async fn prepare<C: HttpClient>(
     return Ok(final_path);
   }
   let _ = std::fs::remove_file(&final_path);
-  let need = info.size.saturating_mul(2);
+  let need = size.saturating_mul(2);
   let have = (env.free_space)(&dir).map_err(|e| UpdateError::Io(e.to_string()))?;
   if have < need {
     return Err(UpdateError::NoSpace { need, have });
   }
   let resp = src.open_asset(&offer.installer, INSTALLER_TIMEOUT).await?;
-  let total = info.size;
-  stage::download(resp, &dir, &info.name, info.size, &info.sha256, env.idle, &mut |done| {
-    progress(ProgressEvent { phase: Phase::Downloading, done, total })
+  stage::download(resp, &dir, &name, size, &sha256, env.idle, &mut |done| {
+    progress(ProgressEvent { phase: Phase::Downloading, done, total: size })
   })
   .await
 }
@@ -125,9 +126,10 @@ pub async fn install<C: HttpClient>(
   env: &InstallEnv<'_>,
   progress: &mut (dyn FnMut(ProgressEvent) + Send),
 ) -> UpdateResult<()> {
-  let info = &offer.manifest.installer;
+  let size = offer.manifest.installer_size();
+  let sha256 = offer.manifest.installer_sha256().to_string();
   let path = prepare(src, offer, env, progress).await?;
-  progress(ProgressEvent { phase: Phase::Verifying, done: info.size, total: info.size });
+  progress(ProgressEvent { phase: Phase::Verifying, done: size, total: size });
   let attempts = match stage::read_state(env.dirs) {
     Some(prev) if prev.version == offer.version.to_string() => prev.attempts + 1,
     _ => 1,
@@ -137,14 +139,14 @@ pub async fn install<C: HttpClient>(
     &State {
       version: offer.version.to_string(),
       path: path.to_string_lossy().into_owned(),
-      sha256: info.sha256.clone(),
-      size: info.size,
+      sha256: sha256.clone(),
+      size,
       attempts,
     },
   )?;
-  progress(ProgressEvent { phase: Phase::Launching, done: info.size, total: info.size });
+  progress(ProgressEvent { phase: Phase::Launching, done: size, total: size });
   let result = {
-    let (path, size, sha, launcher) = (path.clone(), info.size, info.sha256.clone(), env.launcher.clone());
+    let (path, size, sha, launcher) = (path.clone(), size, sha256, env.launcher.clone());
     tokio::task::spawn_blocking(move || stage::verify_and_launch(&path, size, &sha, &*launcher))
       .await
       .map_err(|e| UpdateError::Io(e.to_string()))?

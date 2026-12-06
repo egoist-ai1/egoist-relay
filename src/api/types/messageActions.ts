@@ -1,5 +1,6 @@
 import type { ApiGroupCall, ApiPhoneCallDiscardReason } from './calls';
 import type { ApiBotApp, ApiFormattedText, ApiPhoto, ApiPollAnswer, ApiTodoItem } from './messages';
+import type { ApiWallpaper } from './misc';
 import type { ApiStarGiftRegular, ApiStarGiftUnique, ApiTypeCurrencyAmount } from './stars';
 import type { ApiBirthday } from './users';
 
@@ -396,6 +397,19 @@ export interface ApiMessageActionNoForwardsRequest extends ActionMediaType {
   newValue: boolean;
 }
 
+export interface ApiMessageActionSetChatWallPaper extends ActionMediaType {
+  type: 'setChatWallPaper';
+  wallpaper?: ApiWallpaper;
+  isSame?: boolean;
+  forBoth?: boolean;
+}
+
+export interface ApiMessageActionSetChatTheme extends ActionMediaType {
+  type: 'setChatTheme';
+  emoticon?: string;
+  giftTitle?: string;
+}
+
 export interface ApiMessageActionUnsupported extends ActionMediaType {
   type: 'unsupported';
 }
@@ -418,6 +432,7 @@ export type ApiMessageAction = ApiMessageActionUnsupported | ApiMessageActionCha
   | ApiMessageActionPaidMessagesRefunded | ApiMessageActionPaidMessagesPrice | ApiMessageActionSuggestedPostApproval
   | ApiMessageActionSuggestedPostSuccess | ApiMessageActionSuggestedPostRefund | ApiMessageActionTodoCompletions
   | ApiMessageActionTodoAppendTasks | ApiMessageActionPollAppendAnswer | ApiMessageActionPollDeleteAnswer
+  | ApiMessageActionSetChatWallPaper | ApiMessageActionSetChatTheme
   | ApiMessageActionStarGiftPurchaseOffer
   | ApiMessageActionStarGiftPurchaseOfferDeclined | ApiMessageActionNewCreatorPending
   | ApiMessageActionChangeCreator | ApiMessageActionNoForwardsToggle | ApiMessageActionNoForwardsRequest

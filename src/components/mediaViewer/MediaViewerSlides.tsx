@@ -256,6 +256,7 @@ const MediaViewerSlides: FC<OwnProps> = ({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (isVideo && !isGif && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey)) return;
       if (e.target instanceof HTMLElement && e.target.closest('.MediaContextHost, .MediaContextTrigger')) return;
       const { scale } = transformRef.current;
       if (scale !== 1) return;
@@ -656,7 +657,9 @@ const MediaViewerSlides: FC<OwnProps> = ({
     clickXThreshold,
     getNextItem,
     isFullscreen,
+    isGif,
     isHidden,
+    isVideo,
     onClose,
     selectItemDebounced,
     setActiveItem,

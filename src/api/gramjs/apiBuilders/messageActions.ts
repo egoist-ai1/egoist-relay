@@ -8,6 +8,7 @@ import { buildApiBotApp } from './bots';
 import { buildApiFormattedText, buildApiPhoto } from './common';
 import { buildApiStarGift } from './gifts';
 import { buildPollAnswer, buildTodoItem } from './messageContent';
+import { buildApiWallpaper } from './misc';
 import { buildApiCurrencyAmount } from './payments';
 import { buildApiPeerId, getApiChatIdFromMtpPeer } from './peers';
 import { buildApiBirthday } from './users';
@@ -636,6 +637,30 @@ export function buildApiMessageAction(action: GramJs.TypeMessageAction): ApiMess
       isExpired: expired,
       prevValue: Boolean(prevValue),
       newValue: Boolean(newValue),
+    };
+  }
+  if (action instanceof GramJs.MessageActionSetChatWallPaper) {
+    return {
+      mediaType: 'action',
+      type: 'setChatWallPaper',
+      wallpaper: buildApiWallpaper(action.wallpaper),
+      isSame: Boolean(action.same),
+      forBoth: Boolean(action.forBoth),
+    };
+  }
+  if (action instanceof GramJs.MessageActionSetChatTheme) {
+    const { theme } = action;
+    if (theme instanceof GramJs.ChatThemeUniqueGift) {
+      return {
+        mediaType: 'action',
+        type: 'setChatTheme',
+        giftTitle: 'title' in theme.gift ? theme.gift.title : undefined,
+      };
+    }
+    return {
+      mediaType: 'action',
+      type: 'setChatTheme',
+      emoticon: theme instanceof GramJs.ChatTheme ? theme.emoticon : undefined,
     };
   }
 

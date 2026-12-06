@@ -18,6 +18,7 @@ import { betterView } from './util/betterView';
 import { IS_TAURI } from './util/browser/globalEnvironment';
 import listenOtherClients from './util/browser/listenOtherClients';
 import { requestGlobal, subscribeToMultitabBroadcastChannel } from './util/browser/multitab';
+import { setMediaCacheMaintenanceEnabled } from './util/cacheApi';
 import { establishMultitabRole, subscribeToMasterChange } from './util/establishMultitabRole';
 import { initGlobal } from './util/init';
 import { initLocalization } from './util/localization';
@@ -89,6 +90,7 @@ async function init() {
   initLocalization(language, true);
 
   subscribeToMasterChange((isMasterTab) => {
+    setMediaCacheMaintenanceEnabled(isMasterTab);
     getActions()
       .switchMultitabRole({ isMasterTab }, { forceSyncOnIOs: true });
   });

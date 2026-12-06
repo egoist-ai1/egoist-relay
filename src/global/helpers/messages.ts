@@ -64,10 +64,20 @@ export function getMessageOriginalId(message: ApiMessage) {
 
 export function getMessageTranscription(message: ApiMessage) {
   if (message.isTranscriptionError) return undefined;
-  const { transcriptionId } = message;
-  const global = getGlobal();
 
-  return transcriptionId && global.transcriptions[transcriptionId]?.text;
+  const global = getGlobal();
+  return getAudioTranscription(global, message)?.text;
+}
+
+export function getAudioTranscription(global: GlobalState, message: ApiMessage) {
+  const { transcriptionId } = message;
+  if (!transcriptionId) return undefined;
+
+  const transcription = global.transcriptions[transcriptionId];
+  if (!transcription || (transcription.userId && transcription.userId !== global.currentUserId)) return undefined;
+  if (transcriptionId.startsWith('local_') && (transcription.isPending || !transcription.text)) return undefined;
+
+  return transcription;
 }
 
 export function hasMessageText(message: MediaContainer) {

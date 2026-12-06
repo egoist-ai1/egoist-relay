@@ -3,7 +3,7 @@
 export const FEATURE_PATTERN = /^[a-z0-9_]{1,32}$/;
 export const MAX_FEATURES = 16;
 export const MAX_RELAY_PARALLEL = 3;
-export const KNOWN_FEATURES = Object.freeze(['offset_date', 'min_id', 'probe', 'flood_wait', 'peer_cache', 'media_resume', 'media_spool', 'comments', 'topics', 'similar_channels', 'invite_preview']);
+export const KNOWN_FEATURES = Object.freeze(['offset_date', 'min_id', 'probe', 'flood_wait', 'peer_cache', 'media_resume', 'media_spool', 'comments', 'topics', 'similar_channels', 'invite_preview', 'transcribe_audio']);
 
 /** Объявление по умолчанию: один запуск, ни одной возможности. */
 export const NO_ADVERT = Object.freeze({ maxConcurrent: 1, features: Object.freeze(new Set()) });

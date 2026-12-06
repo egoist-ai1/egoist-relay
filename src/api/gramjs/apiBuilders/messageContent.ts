@@ -254,6 +254,7 @@ function buildPhoto(media: GramJs.TypeMessageMedia): ApiPhoto | undefined {
 export function buildVideoFromDocument(document: GramJs.Document, altDocuments?: GramJs.TypeDocument[], params?: {
   isSpoiler?: boolean;
   timestamp?: number;
+  videoCover?: GramJs.TypePhoto;
 }): ApiVideo | undefined {
   return buildApiVideoFromDocument(document, altDocuments, params);
 }
@@ -274,7 +275,7 @@ function buildVideo(media: GramJs.TypeMessageMedia): ApiVideo | undefined {
   return buildVideoFromDocument(
     media.document,
     media.altDocuments,
-    { isSpoiler: media.spoiler, timestamp: media.videoTimestamp },
+    { isSpoiler: media.spoiler, timestamp: media.videoTimestamp, videoCover: media.videoCover },
   );
 }
 

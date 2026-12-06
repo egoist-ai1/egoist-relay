@@ -13,9 +13,11 @@ export const INLINE_MEDIA_SERVICE_EVENT = 'egoist-relay-service-change';
 
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
 const INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com']);
+const INSTAGRAM_ORIGIN = /^https:\/\/(?:www\.)?instagram\.com(?::443)?(?=[/?#]|$)/i;
 const X_HOSTS = new Set(['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com']);
 const YOUTUBE_ID = /^[\w-]{11}$/;
 const INSTAGRAM_ID = /^[\w-]{5,64}$/;
+const INSTAGRAM_RESERVED_PROFILE = /^(?:home|search|explore|reels?|accounts|direct|messages|i|settings|login|p|tv)$/i;
 const X_ID = /^[1-9]\d{4,19}$/;
 
 export function parseInlineSocialMediaUrl(input?: string): InlineSocialMediaSource | undefined {
@@ -42,12 +44,17 @@ export function parseInlineSocialMediaUrl(input?: string): InlineSocialMediaSour
     return { provider: 'youtube', id, canonicalUrl: `https://www.youtube.com/watch?v=${id}`, isVertical };
   }
   if (INSTAGRAM_HOSTS.has(host)) {
-    const match = url.pathname.match(/^\/(reel|reels|p|tv)\/([\w-]+)\/?$/);
-    if (!match || !INSTAGRAM_ID.test(match[2])) return undefined;
+    const match = INSTAGRAM_ORIGIN.test(input)
+      && url.pathname.match(/^\/(?:([\w.]{1,30})\/)?(reel|reels|p|tv)\/([\w-]+)\/?$/);
+    if (!match) return undefined;
+    const [, profile, kind, id] = match;
+    if (!INSTAGRAM_ID.test(id) || (profile && (kind === 'tv' || INSTAGRAM_RESERVED_PROFILE.test(profile)))) {
+      return undefined;
+    }
     return {
-      provider: 'instagram', id: match[2],
-      canonicalUrl: `https://www.instagram.com/${match[1] === 'reels' ? 'reel' : match[1]}/${match[2]}/`,
-      isVertical: match[1] !== 'p',
+      provider: 'instagram', id,
+      canonicalUrl: `https://www.instagram.com/${kind === 'reels' ? 'reel' : kind}/${id}/`,
+      isVertical: kind !== 'p',
     };
   }
   if (X_HOSTS.has(host)) {

@@ -1238,6 +1238,7 @@ export interface LangPair {
   'NotificationsWeb': undefined;
   'NotificationsOffline': undefined;
   'NotificationsSound': undefined;
+  'RelaySystemNotificationSoundHint': undefined;
   'SettingsPasswordEqual': undefined;
   'SettingsSaveChanges': undefined;
   'SettingsFolderCreate': undefined;
@@ -2094,6 +2095,7 @@ export interface LangPair {
   'InviteViaLinkButton': undefined;
   'StoryUnsupported': undefined;
   'StoryRibbonMyStory': undefined;
+  'StoryRibbonCreate': undefined;
   'StoryMenuSavedStories': undefined;
   'StoryMenuArchivedStories': undefined;
   'StoryMenuSendMessage': undefined;
@@ -2450,17 +2452,7 @@ export interface LangPair {
   'RelayShareSend': undefined;
   'RelayCopyImageError': undefined;
   'RelayImageCopied': undefined;
-  'RelayTranscribe': undefined;
-  'RelayTranscribeCancel': undefined;
-  'RelayTranscribeUnavailable': undefined;
   'RelayTranscribeFailed': undefined;
-  'RelayTranscribeDecodeFailed': undefined;
-  'RelayTranscribeTooLarge': undefined;
-  'RelayTranscribeTooLong': undefined;
-  'RelayTranscribeBusy': undefined;
-  'RelayTranscribeTimeout': undefined;
-  'RelayTranscribeNoSpeech': undefined;
-  'RelayTranscribeCanceled': undefined;
   'RelayReaderSearch': undefined;
   'RelayReaderCopy': undefined;
   'RelayReaderDownload': undefined;
@@ -2583,7 +2575,6 @@ export interface LangPair {
   'RelayThemeDark': undefined;
   'RelayThemeLight': undefined;
   'RelayMiniAppLoadFailed': undefined;
-  'RelaySystemNotificationSoundHint': undefined;
   'RelayMiniAppAccessFailed': undefined;
   'RelayMiniAppCertificateFailed': undefined;
   'RelayMiniAppNetworkFailed': undefined;
@@ -2680,6 +2671,9 @@ export interface LangPair {
   'RelayNetTelegramSocksApplied': undefined;
   'RelayNetTelegramSocksApply': undefined;
   'RelayNetErrTelegramSocksUnavailable': undefined;
+  'RelayTelegramTranscribe': undefined;
+  'RelayDraftTranscribeFailed': undefined;
+  'RelayDraftTranscribeUnavailable': undefined;
   'RelayNetTelegramLocalProxyTitle': undefined;
   'RelayNetTelegramLocalProxyHint': undefined;
   'RelayNetTelegramLocalProxyRemove': undefined;
@@ -2708,6 +2702,18 @@ export interface LangPair {
   'RelayPaletteOpenOperations': undefined;
   'RelayPaletteTelegramSettings': undefined;
   'RelayPaletteAppearance': undefined;
+  'RelayPaletteManageGroup': undefined;
+  'RelayPaletteManageChannel': undefined;
+  'RelayPaletteCreateSticker': undefined;
+  'RelayEnableChatAutoTranslation': undefined;
+  'RelayDisableChatAutoTranslation': undefined;
+  'RelayChatAppearance': undefined;
+  'RelayTelegramApiIdRejected': undefined;
+  'RelayChatProfileColor': undefined;
+  'RelayChatProfileColorDefault': undefined;
+  'RelayChatProfileColorBoostChanged': undefined;
+  'RelayChatProfileColorsUnavailable': undefined;
+  'RelayChatProfileColorSaveFailed': undefined;
   'RelayPalettePerformance': undefined;
   'RelayPaletteNoResults': undefined;
   'RelayPaletteHint': undefined;
@@ -2726,6 +2732,40 @@ export interface LangPair {
   'RelayNoticeHistoryEmpty': undefined;
   'RelayOperationDetails': undefined;
   'RelayOperationHideDetails': undefined;
+  'RelayActionSetChatWallPaper': undefined;
+  'RelayActionSetChatWallPaperBoth': undefined;
+  'RelayActionSetChatTheme': undefined;
+  'RelayFolderAnimateTitle': undefined;
+  'RelayOwnAppearance': undefined;
+  'RelayOwnNameColor': undefined;
+  'RelayOwnProfileColor': undefined;
+  'RelayOwnBgEmojiId': undefined;
+  'RelayChatNameColor': undefined;
+  'RelayChatEmojiStatus': undefined;
+  'RelayChatWallpapersReset': undefined;
+  'RelayChatWallpaperSet': undefined;
+  'RelayChatWallpaperForBoth': undefined;
+  'RelayTranslateBio': undefined;
+  'RelayTranslateOriginal': undefined;
+  'RelayVideoQuality': undefined;
+  'RelayVideoQualityAuto': undefined;
+  'RelayStoryTitle': undefined;
+  'RelayStoryCaptionPlaceholder': undefined;
+  'RelayStoryPinToProfile': undefined;
+  'RelayStoryPrivacy': undefined;
+  'RelayStoryPrivacyAll': undefined;
+  'RelayStoryPrivacyContacts': undefined;
+  'RelayStoryPrivacyCloseFriends': undefined;
+  'RelayStoryDuration': undefined;
+  'RelayStoryNoForwards': undefined;
+  'RelayStoryPublish': undefined;
+  'RelayStoryPublishing': undefined;
+  'RelayStickerStudioPackType': undefined;
+  'RelayStickerStudioTypeSticker': undefined;
+  'RelayStickerStudioTypeEmoji': undefined;
+  'RelayStickerStudioManage': undefined;
+  'RelayStickerStudioDeleteSet': undefined;
+  'RelayStickerStudioRenameSet': undefined;
 }
 
 export interface LangPairWithVariables<V = LangVariable> {
@@ -4542,6 +4582,12 @@ export interface LangPairWithVariables<V = LangVariable> {
   'RelayNetTelegramLocalProxyConfirmText': {
     'port': V;
   };
+  'RelayChatProfileColorChoice': {
+    'number': V;
+  };
+  'RelayChatProfileColorBoostLevel': {
+    'level': V;
+  };
   'RelayPaletteSearchTelegram': {
     'query': V;
   };
@@ -4553,6 +4599,9 @@ export interface LangPairWithVariables<V = LangVariable> {
   };
   'RelayNoticeHistoryOpenService': {
     'service': V;
+  };
+  'RelayStoryHours': {
+    'hours': V;
   };
 }
 

@@ -84,6 +84,7 @@ export const ANTIGRAVITY_THEMES: AntigravityThemeDefinition[] = [
       '--color-warning': '#EFB45B',
       '--color-links': '#F5F5F5',
       '--color-own-links': '#F5F5F5',
+      '--color-focus': '#F5F5F5',
       '--color-placeholders': '#A0A0A0',
       '--color-list-icon': '#D4D4D4',
       '--color-gray': '#A0A0A0',

@@ -1,6 +1,6 @@
  [package]
 name = "egoist_relay"
-version = "1.11.11"
+version = "1.13.0"
 description = "Береста"
 authors = ["Alexander Zinchuk"]
 license = "GPLv3"

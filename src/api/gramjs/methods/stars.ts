@@ -44,7 +44,7 @@ import {
   DEFAULT_PRIMITIVES } from '../gramjsBuilders';
 import { checkErrorType, wrapError } from '../helpers/misc';
 import { invokeRequest } from './client';
-import { getPassword } from './twoFaSettings';
+import { getTemporaryPaymentPassword } from './twoFaSettings';
 
 export async function fetchCheckCanSendGift({ giftId }: { giftId: string }) {
   const result = await invokeRequest(new GramJs.payments.CheckCanSendGift({
@@ -566,7 +566,7 @@ export async function fetchStarGiftWithdrawalUrl({
   password: string;
 }) {
   try {
-    const passwordCheck = await getPassword(password);
+    const passwordCheck = await getTemporaryPaymentPassword(password, 10 * 60);
 
     if (!passwordCheck) {
       return undefined;
@@ -578,7 +578,7 @@ export async function fetchStarGiftWithdrawalUrl({
 
     const result = await invokeRequest(new GramJs.payments.GetStarGiftWithdrawalUrl({
       stargift: buildInputSavedStarGift(inputGift),
-      password: passwordCheck,
+      tmpPassword: passwordCheck.tmpPassword,
     }), {
       shouldThrow: true,
     });

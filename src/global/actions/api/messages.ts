@@ -16,6 +16,7 @@ import type {
   ApiOnProgress,
   ApiSticker,
   ApiStory,
+  ApiTranscription,
   ApiUser,
   ApiVideo,
   MediaContent,
@@ -47,12 +48,13 @@ import {
   SUPPORTED_VIDEO_CONTENT_TYPES,
   TON_CURRENCY_CODE,
 } from '../../../config';
-import { IS_TAURI } from '../../../util/browser/globalEnvironment';
+import { areDeepEqual } from '../../../util/areDeepEqual';
 import { ensureProtocol, isSuspiciousUrl } from '../../../util/browser/url';
 import { IS_IOS } from '../../../util/browser/windowEnvironment';
 import { copyTextToClipboardFromPromise } from '../../../util/clipboard';
 import { isDeepLink } from '../../../util/deepLinkParser';
 import { getCurrentTabId } from '../../../util/establishMultitabRole';
+import generateUniqueId from '../../../util/generateUniqueId';
 import {
   areSortedArraysIntersecting,
   buildCollectionByKey,
@@ -63,10 +65,9 @@ import {
   uniqueByField,
 } from '../../../util/iteratees';
 import { getMessageKey, isLocalMessageId } from '../../../util/keys/messageKey';
-import { parseTranslationCacheKey } from '../../../util/keys/translationKey';
+import { getTranslationCacheKey, parseTranslationCacheKey } from '../../../util/keys/translationKey';
 import { getTranslationFn, type RegularLangFnParameters } from '../../../util/localization';
 import { formatStarsAsText } from '../../../util/localization/format';
-import { getTranscriptionErrorKey, transcribeMessageLocally } from '../../../util/localTranscription';
 import { oldTranslate } from '../../../util/oldLangProvider';
 import { debounce, onTickEnd, rafPromise } from '../../../util/schedulers';
 import { getServerTime } from '../../../util/serverTime';
@@ -75,12 +76,12 @@ import {
   getIsSavedDialog,
   getUserFullName,
   groupMessageIdsByThreadId,
-  hasMessageTtl,
   isChatChannel,
   isChatSuperGroup,
   isDeletedUser,
   isEphemeralSendSupported,
   isMessageLocal,
+  isMessageTranslatable,
   isServiceNotificationMessage,
   isUserBot,
   isUserRightBanned,
@@ -88,7 +89,17 @@ import {
   runForFocusedTabs,
   splitMessagesForForwarding,
 } from '../../helpers';
+import {
+  AUDIO_TRANSCRIPTION_TIMEOUT, canUseAudioTranscriptionTrial, getTranscribableMedia,
+} from '../../helpers/audioTranscription';
 import { isChatAdmin } from '../../helpers/chats';
+import { getAudioTranscription } from '../../helpers/messages';
+import {
+  canRequestMessageTranslation,
+  getMessageTranslationRetryAt,
+  getServerTranslationPause,
+  pauseServerTranslation,
+} from '../../helpers/messageTranslation';
 import { isApiPeerChat } from '../../helpers/peers';
 import {
   addActionHandler, getActions, getGlobal, getPromiseActions, setGlobal,
@@ -161,6 +172,7 @@ import {
   selectListedIds,
   selectMessageIdsByGroupId,
   selectMessageReplyInfo,
+  selectMessageTranslations,
   selectOutlyingListByMessageId,
   selectPeer,
   selectPeerPaidMessagesStars,
@@ -215,8 +227,6 @@ const TTL_CLEANUP_MAX_DELAY = 24 * 60 * 60 * SECOND_IN_MS;
 const TTL_CLEANUP_DELAY_BUFFER = SECOND_IN_MS;
 
 const uploadProgressCallbacks = new Map<MessageKey, ApiOnProgress>();
-
-const localTranscriptionControllers = new Map<string, AbortController>();
 
 const ttlCleanupTimersByChatId = new Map<string, { timer: number; expiresAt: number }>();
 
@@ -1946,127 +1956,127 @@ addActionHandler('rescheduleMessage', (global, actions, payload): ActionReturnTy
   });
 });
 
-addActionHandler('cancelAudioTranscription', (global, actions, { chatId, messageId }): ActionReturnType => {
-  localTranscriptionControllers.get(`local_${chatId}_${messageId}`)?.abort();
-});
-
-addActionHandler('transcribeAudio', async (global, actions, payload): Promise<void> => {
-  const { messageId, chatId } = payload;
-
+addActionHandler('transcribeAudio', async (global, actions, { chatId, messageId }): Promise<void> => {
+  const { currentUserId } = global;
   const chat = selectChat(global, chatId);
-  if (!chat) return;
-
   const message = selectChatMessage(global, chatId, messageId);
-  if (!message) return;
+  const media = message && getTranscribableMedia(message);
+  if (!currentUserId || !chat || !message || !media) return;
 
-  const localTranscriptionId = `local_${chatId}_${messageId}`;
-  if (localTranscriptionControllers.has(localTranscriptionId)) return;
-  if (message.isEphemeral || hasMessageTtl(message)) return;
+  const previous = getAudioTranscription(global, message);
+  if (previous?.isPending || (previous?.text && !message.isTranscriptionError)) return;
 
-  if (IS_TAURI) {
-    if (localTranscriptionControllers.size) {
-      actions.showNotification({ message: { key: 'RelayTranscribeBusy' }, tabId: getCurrentTabId() });
-      return;
-    }
-    const media = message.content.voice || message.content.video;
-    if (!media) return;
-    const currentUserId = global.currentUserId;
-    const controller = new AbortController();
-    localTranscriptionControllers.set(localTranscriptionId, controller);
-    global = updateChatMessage(global, chatId, messageId, {
-      transcriptionId: localTranscriptionId, isTranscriptionError: false,
-    });
-    global = {
-      ...global,
-      transcriptions: {
-        ...global.transcriptions,
-        [localTranscriptionId]: { transcriptionId: localTranscriptionId, text: '', isPending: true },
-      },
-    };
-    setGlobal(global);
-    try {
-      const result = await transcribeMessageLocally(media, controller.signal);
-      global = getGlobal();
-      if (global.currentUserId !== currentUserId
-        || selectChatMessage(global, chatId, messageId)?.transcriptionId !== localTranscriptionId) return;
-      global = updateChatMessage(global, chatId, messageId, { isTranscriptionError: false });
-      global = {
-        ...global,
-        transcriptions: {
-          ...global.transcriptions,
-          [localTranscriptionId]: { transcriptionId: localTranscriptionId, text: result.text, isPending: false },
-        },
-      };
-      setGlobal(global);
-    } catch (error) {
-      global = getGlobal();
-      if (global.currentUserId !== currentUserId
-        || selectChatMessage(global, chatId, messageId)?.transcriptionId !== localTranscriptionId) return;
-      global = updateChatMessage(global, chatId, messageId, { isTranscriptionError: true });
-      global = {
-        ...global,
-        transcriptions: {
-          ...global.transcriptions,
-          [localTranscriptionId]: {
-            transcriptionId: localTranscriptionId,
-            text: getTranslationFn()(getTranscriptionErrorKey(error)),
-            isPending: false,
-          },
-        },
-      };
-      setGlobal(global);
-    } finally {
-      localTranscriptionControllers.delete(localTranscriptionId);
-    }
+  const serverId = message.transcriptionId && !/^(local|request)_/.test(message.transcriptionId)
+    ? message.transcriptionId : undefined;
+  const isPremium = selectUser(global, currentUserId)?.isPremium;
+  if (!serverId && !isPremium && !canUseAudioTranscriptionTrial(global, chat, media.duration)) {
+    actions.openPremiumModal({ initialSection: 'voice_to_text', tabId: getCurrentTabId() });
     return;
   }
 
-  global = updateChatMessage(global, chatId, messageId, {
-    transcriptionId: localTranscriptionId,
-    isTranscriptionError: false,
-  });
-
-  global = {
-    ...global,
-    transcriptions: {
-      ...global.transcriptions,
-      [localTranscriptionId]: {
-        transcriptionId: localTranscriptionId,
-        text: '',
-        isPending: true,
-      },
-    },
+  const requestId = `request_${generateUniqueId()}`;
+  const pendingId = serverId ?? requestId;
+  const request = {
+    transcriptionId: pendingId, requestId, userId: currentUserId, text: '', isPending: true,
   };
-
+  global = updateChatMessage(global, chatId, messageId, {
+    transcriptionId: pendingId, isTranscriptionError: false,
+  });
+  const transcriptions = message.transcriptionId?.startsWith('request_')
+    ? omit(global.transcriptions, [message.transcriptionId]) : global.transcriptions;
+  global = { ...global, transcriptions: { ...transcriptions, [pendingId]: request } };
   setGlobal(global);
 
-  let result: string | undefined;
+  const timer = setTimeout(() => {
+    global = getGlobal();
+    const pending = global.transcriptions[pendingId];
+    if (global.currentUserId !== currentUserId || pending?.requestId !== requestId || !pending.isPending
+      || selectChatMessage(global, chatId, messageId)?.transcriptionId !== pendingId) return;
+    global = failAudioTranscription(global, chatId, messageId, pending, 'RelayTranscribeFailed');
+    setGlobal(global);
+  }, AUDIO_TRANSCRIPTION_TIMEOUT);
+
+  let result;
   try {
     result = await callApi('transcribeAudio', { chat, messageId });
-  } catch (err) {
+  } catch {
     result = undefined;
-  }
-
-  if (result) {
-    global = getGlobal();
-    global = updateChatMessage(global, chatId, messageId, {
-      transcriptionId: result,
-      isTranscriptionError: false,
-    });
-    setGlobal(global);
-    return;
+  } finally {
+    clearTimeout(timer);
   }
 
   global = getGlobal();
-  global = updateChatMessage(global, chatId, messageId, {
-    transcriptionId: localTranscriptionId,
-    isTranscriptionError: true,
-  });
-  if (global.transcriptions[localTranscriptionId]) {
-    global.transcriptions[localTranscriptionId].isPending = false;
+  const active = global.transcriptions[pendingId];
+  if (global.currentUserId !== currentUserId || active?.requestId !== requestId
+    || selectChatMessage(global, chatId, messageId)?.transcriptionId !== pendingId) return;
+
+  if (!result || 'error' in result) {
+    if (!active.isPending && !active.isFailed) return;
+
+    const error = result?.error;
+    const errorKey = /FLOOD.*WAIT/.test(error || '') ? 'FloodWait' : 'RelayTranscribeFailed';
+    global = failAudioTranscription(global, chatId, messageId, active, errorKey);
+    setGlobal(global);
+    if (!isPremium && (error === 'PREMIUM_ACCOUNT_REQUIRED' || error === 'MSG_VOICE_TOO_LONG')) {
+      actions.openPremiumModal({ initialSection: 'voice_to_text', tabId: getCurrentTabId() });
+    }
+    return;
   }
+
+  const { transcriptionId, text, isPending, trialRemaining, trialResetAt } = result;
+  // Обновление Telegram может прийти раньше ответа на запрос
+  const earlyUpdate = global.transcriptions[transcriptionId];
+  const shouldKeepUpdate = earlyUpdate?.requestId === requestId && !earlyUpdate.isFailed
+    && (!earlyUpdate.isPending || (isPending && Boolean(earlyUpdate.text)));
+  const transcription = shouldKeepUpdate
+    ? earlyUpdate : {
+      transcriptionId, requestId, userId: currentUserId, text, isPending,
+    };
+  global = updateChatMessage(global, chatId, messageId, {
+    transcriptionId,
+    isTranscriptionError: !transcription.isPending && !transcription.text,
+  });
+  global = {
+    ...global,
+    transcriptions: {
+      ...omit(global.transcriptions, [pendingId]),
+      [transcriptionId]: transcription,
+    },
+    audioTranscriptionTrial: trialRemaining !== undefined && trialResetAt !== undefined
+      ? { userId: currentUserId, remaining: trialRemaining, resetAt: trialResetAt }
+      : global.audioTranscriptionTrial,
+  };
   setGlobal(global);
+
+  if (transcription.isPending) {
+    setTimeout(() => {
+      global = getGlobal();
+      const pending = global.transcriptions[transcriptionId];
+      if (global.currentUserId !== currentUserId || pending?.requestId !== requestId || !pending.isPending
+        || selectChatMessage(global, chatId, messageId)?.transcriptionId !== transcriptionId) return;
+      global = failAudioTranscription(global, chatId, messageId, pending, 'RelayTranscribeFailed');
+      setGlobal(global);
+    }, AUDIO_TRANSCRIPTION_TIMEOUT);
+  }
 });
+
+function failAudioTranscription<T extends GlobalState>(
+  global: T, chatId: string, messageId: number, transcription: ApiTranscription,
+  errorKey: 'RelayTranscribeFailed' | 'FloodWait',
+): T {
+  global = updateChatMessage(global, chatId, messageId, { isTranscriptionError: true });
+  const { transcriptionId } = transcription;
+
+  return {
+    ...global,
+    transcriptions: {
+      ...global.transcriptions,
+      [transcriptionId]: {
+        ...transcription, text: getTranslationFn()(errorKey), isPending: false, isFailed: true,
+      },
+    },
+  };
+}
 
 addActionHandler('loadCustomEmojis', async (global, actions, payload): Promise<void> => {
   const { ids, ignoreCache } = payload;
@@ -3501,6 +3511,13 @@ addActionHandler('requestMessageTranslation', (global, actions, payload): Action
   } = payload;
 
   global = updateRequestedMessageTranslation(global, chatId, id, toLanguageCode, tone, tabId);
+  const cacheKey = getTranslationCacheKey(toLanguageCode, tone);
+  const translation = selectMessageTranslations(global, chatId, cacheKey)[id];
+  if (translation?.isPending === false && !translation.text && translation.retryAt === undefined) {
+    global = updateMessageTranslation(global, chatId, id, toLanguageCode, {
+      isPending: undefined, attempts: undefined,
+    }, tone);
+  }
 
   if (!tone) {
     global = replaceSettings(global, {
@@ -3521,38 +3538,76 @@ addActionHandler('showOriginalMessage', (global, actions, payload): ActionReturn
   return global;
 });
 
-addActionHandler('markMessagesTranslationPending', (global, actions, payload): ActionReturnType => {
-  const {
-    chatId, messageIds, toLanguageCode = selectLanguageCode(global), tone,
-  } = payload;
-
-  messageIds.forEach((id) => {
-    global = updateMessageTranslation(global, chatId, id, toLanguageCode, {
-      isPending: true,
-    }, tone);
-  });
-
-  return global;
-});
-
-addActionHandler('translateMessages', (global, actions, payload): ActionReturnType => {
+addActionHandler('translateMessages', async (global, actions, payload): Promise<void> => {
   const {
     chatId, messageIds, toLanguageCode = selectLanguageCode(global), tone,
   } = payload;
 
   const chat = selectChat(global, chatId);
-  if (!chat) return undefined;
+  const accountId = global.currentUserId;
+  const isConnected = global.connectionState === 'connectionStateReady';
+  if (!chat || !accountId || !isConnected || global.passcode.isScreenLocked) return;
 
-  actions.markMessagesTranslationPending({ chatId, messageIds, toLanguageCode, tone });
+  const cacheKey = getTranslationCacheKey(toLanguageCode, tone);
+  const cachedTranslations = selectMessageTranslations(global, chatId, cacheKey);
+  const startedAt = Date.now();
+  const retryAt = getServerTranslationPause(accountId);
+  const eligibleMessages = messageIds.map((id) => selectChatMessage(global, chatId, id))
+    .filter((message): message is ApiMessage => {
+      if (!message || !isMessageTranslatable(message, true)
+        || !canRequestMessageTranslation(global, message, toLanguageCode, tone)) return false;
+      const translation = cachedTranslations[message.id];
+      return !translation?.text && !translation?.isPending && (
+        translation?.isPending === undefined || (translation.retryAt !== undefined && translation.retryAt <= startedAt)
+      );
+    });
 
-  callApi('translateText', {
-    chat,
-    messageIds,
-    toLanguageCode,
-    tone,
+  if (!eligibleMessages.length) return;
+  if (retryAt > startedAt) {
+    eligibleMessages.forEach(({ id }) => {
+      global = updateMessageTranslation(global, chatId, id, toLanguageCode, { isPending: false, retryAt }, tone);
+    });
+    setGlobal(global);
+    return;
+  }
+
+  const requestId = generateUniqueId();
+  eligibleMessages.forEach(({ id }) => {
+    global = updateMessageTranslation(global, chatId, id, toLanguageCode, {
+      requestId, isPending: true, attempts: (cachedTranslations[id]?.attempts || 0) + 1, retryAt: undefined,
+    }, tone);
   });
+  setGlobal(global);
 
-  return global;
+  const result = await callApi('translateText', {
+    chat, toLanguageCode, tone, messageIds: eligibleMessages.map(({ id }) => id),
+  }).catch(() => undefined);
+
+  global = getGlobal();
+  if (global.currentUserId !== accountId || global.passcode.isScreenLocked) return;
+
+  const finishedAt = Date.now();
+  const retryAfter = result ? result.retryAfter : 0;
+  if (retryAfter) pauseServerTranslation(accountId, finishedAt + retryAfter);
+
+  const currentTranslations = selectMessageTranslations(global, chatId, cacheKey);
+  eligibleMessages.forEach((source, index) => {
+    const current = selectChatMessage(global, chatId, source.id);
+    const translation = currentTranslations[source.id];
+    if (translation?.requestId !== requestId) return;
+
+    const isStillRequested = current && areDeepEqual(current.content.text, source.content.text)
+      && canRequestMessageTranslation(global, current, toLanguageCode, tone);
+    const text = isStillRequested ? result?.translations?.[index] : undefined;
+    global = updateMessageTranslation(global, chatId, source.id, toLanguageCode, {
+      text: text?.text ? text : undefined,
+      requestId: undefined,
+      isPending: isStillRequested ? false : undefined,
+      retryAt: isStillRequested ? getMessageTranslationRetryAt(translation, retryAfter, finishedAt) : undefined,
+      attempts: isStillRequested ? translation.attempts : undefined,
+    }, tone);
+  });
+  setGlobal(global);
 });
 
 addActionHandler('summarizeMessage', async (global, actions, payload): Promise<void> => {

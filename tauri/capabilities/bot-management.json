@@ -1,0 +1,7 @@
+{
+  "identifier": "relay-bot-management",
+  "description": "Telegram bot profile and settings from the bundled main view",
+  "local": true,
+  "webviews": ["main"],
+  "permissions": ["allow-telegram-bot-api"]
+}

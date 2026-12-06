@@ -1,0 +1,13 @@
+{
+  "base": {
+    "commit": "9cb10b20797dc09e33fcffee0ba390bb429c66d3",
+    "version": "12.0.43",
+    "layer": 228
+  },
+  "target": {
+    "commit": "f67802b364a51aa74f2dce30efeaeb648b8a4862",
+    "version": "13.0.4",
+    "layer": 234
+  },
+  "desktopReference": "v7.5.0"
+}

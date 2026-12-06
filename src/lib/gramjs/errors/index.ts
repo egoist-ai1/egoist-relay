@@ -28,6 +28,11 @@ export function RPCMessageToError(
   return new RPCError(rpcError.errorMessage, request, rpcError.errorCode);
 }
 
+export function isApiIdRejectedError(err: unknown): err is RPCError {
+  return err instanceof RPCError
+    && (err.errorMessage === 'API_ID_PUBLISHED_FLOOD' || err.errorMessage === 'API_ID_INVALID');
+}
+
 export * from './Common';
 export * from './RPCBaseErrors';
 export * from './RPCErrorList';

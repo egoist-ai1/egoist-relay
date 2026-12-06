@@ -1,4 +1,4 @@
-import { memo, useRef } from '../../lib/teact/teact';
+import { memo, useEffect, useMemo, useRef, useState } from '../../lib/teact/teact';
 import { getActions, withGlobal } from '../../global';
 
 import type {
@@ -105,6 +105,33 @@ const MediaViewerContent = ({
   const isAvatar = item.type === 'avatar';
   const isSponsoredMessage = item.type === 'sponsoredMessage';
   const { media, caption } = viewableMedia || {};
+  const [selectedQualityId, setSelectedQualityId] = useState<string>();
+
+  useEffect(() => {
+    setSelectedQualityId(undefined);
+  }, [media?.id]);
+
+  const qualityOptions = useMemo(() => {
+    if (media?.mediaType !== 'video' || !media.altVideos?.length) return undefined;
+    const altOptions = media.altVideos
+      .slice()
+      .sort((a, b) => (b.height || 0) - (a.height || 0))
+      .map((alt) => ({
+        id: alt.id,
+        label: alt.height ? `${alt.height}p` : `${Math.round(alt.size / 1024 / 1024)} MB`,
+      }));
+    return [
+      { id: media.id, label: media.height ? `${media.height}p` : 'Auto' },
+      ...altOptions,
+    ];
+  }, [media]);
+
+  const activeMedia = useMemo(() => {
+    if (media?.mediaType !== 'video' || !selectedQualityId || selectedQualityId === media.id) {
+      return media;
+    }
+    return media.altVideos?.find((alt) => alt.id === selectedQualityId) || media;
+  }, [media, selectedQualityId]);
 
   const {
     isVideo,
@@ -119,7 +146,7 @@ const MediaViewerContent = ({
     hasLoadError,
     retryLoad,
   } = useMediaProps({
-    media, isAvatar, origin, delay: withAnimation ? ANIMATION_DURATION : false, noLoadFull: !isActive,
+    media: activeMedia, isAvatar, origin, delay: withAnimation ? ANIMATION_DURATION : false, noLoadFull: !isActive,
   });
 
   const [, toggleControls] = useControlsSignal();
@@ -322,6 +349,9 @@ const MediaViewerContent = ({
           isSponsoredMessage={isSponsoredMessage}
           handleSponsoredClick={handleSponsoredClick}
           timestamp={timestamp}
+          qualityOptions={qualityOptions}
+          selectedQualityId={selectedQualityId || media.id}
+          onQualityChange={setSelectedQualityId}
         />
       ))}
       {(textParts || captionParts) && (

@@ -34,6 +34,7 @@ type LimitKey = `${Limit}_${LimitType}`;
 type LimitsConfig = Record<LimitKey, number>;
 
 export interface GramJsAppConfig extends LimitsConfig {
+  news_feed?: string;
   emojies_sounds: Record<string, {
     id: string;
     access_hash: string;
@@ -78,6 +79,8 @@ export interface GramJsAppConfig extends LimitsConfig {
   stories_pinned_to_top_count_max: number;
   // Boosts
   group_transcribe_level_min?: number;
+  transcribe_audio_trial_weekly_number?: number;
+  transcribe_audio_trial_duration_max?: number;
   new_noncontact_peers_require_premium_without_ownpremium?: boolean;
   channel_restrict_sponsored_level_min?: number;
   channel_revenue_withdrawal_enabled?: boolean;
@@ -100,6 +103,8 @@ export interface GramJsAppConfig extends LimitsConfig {
   freeze_until_date?: number;
   freeze_appeal_url?: string;
   channel_autotranslation_level_min?: number;
+  channel_profile_bg_icon_level_min?: number;
+  group_profile_bg_icon_level_min?: number;
   stars_stargift_resale_amount_max?: number;
   stars_stargift_resale_amount_min?: number;
   stars_stargift_resale_commission_permille?: number;
@@ -214,7 +219,8 @@ export function buildAppConfig(json: GramJs.TypeJSONValue, hash: number): ApiApp
       savedGifs: getLimit(appConfig, 'saved_gifs_limit', 'savedGifs'),
       dialogFiltersChats: getLimit(appConfig, 'dialog_filters_chats_limit', 'dialogFiltersChats'),
       dialogFilters: getLimit(appConfig, 'dialog_filters_limit', 'dialogFilters'),
-      dialogFolderPinned: getLimit(appConfig, 'dialogs_pinned_limit', 'dialogFolderPinned'),
+      dialogsPinned: getLimit(appConfig, 'dialogs_pinned_limit', 'dialogsPinned'),
+      dialogFolderPinned: getLimit(appConfig, 'dialogs_folder_pinned_limit', 'dialogFolderPinned'),
       messageLength: getLimit(appConfig, 'message_length_limit', 'messageLength'),
       captionLength: getLimit(appConfig, 'caption_length_limit', 'captionLength'),
       channels: getLimit(appConfig, 'channels_limit', 'channels'),
@@ -240,6 +246,8 @@ export function buildAppConfig(json: GramJs.TypeJSONValue, hash: number): ApiApp
     storyChangelogUserId: appConfig.stories_changelog_user_id?.toString(),
     maxPinnedStoriesCount: appConfig.stories_pinned_to_top_count_max,
     groupTranscribeLevelMin: appConfig.group_transcribe_level_min,
+    transcribeAudioTrialWeeklyNumber: appConfig.transcribe_audio_trial_weekly_number,
+    transcribeAudioTrialDurationMax: appConfig.transcribe_audio_trial_duration_max,
     canLimitNewMessagesWithoutPremium: appConfig.new_noncontact_peers_require_premium_without_ownpremium,
     starsPaidMessagesAvailable: appConfig.stars_paid_messages_available,
     starsPaidMessageCommissionPermille: appConfig.stars_paid_message_commission_permille,
@@ -251,6 +259,8 @@ export function buildAppConfig(json: GramJs.TypeJSONValue, hash: number): ApiApp
     bandwidthPremiumDownloadSpeedup: appConfig.upload_premium_speedup_download,
     channelRestrictAdsLevelMin: appConfig.channel_restrict_sponsored_level_min,
     channelAutoTranslationLevelMin: appConfig.channel_autotranslation_level_min,
+    channelProfileColorLevelMin: appConfig.channel_profile_bg_icon_level_min,
+    groupProfileColorLevelMin: appConfig.group_profile_bg_icon_level_min,
     paidReactionMaxAmount: appConfig.stars_paid_reaction_amount_max,
     isChannelRevenueWithdrawalEnabled: appConfig.channel_revenue_withdrawal_enabled,
     isStarsGiftEnabled: appConfig.stars_gifts_enabled,
@@ -296,6 +306,7 @@ export function buildAppConfig(json: GramJs.TypeJSONValue, hash: number): ApiApp
     typingDraftTtl: appConfig.message_typing_draft_ttl,
     isMessagePrimaryEditedDateEnabled: appConfig.message_primary_edited_date,
     whitelistedBotIds: appConfig.whitelisted_bots,
+    newsFeed: appConfig.news_feed,
     arePasskeysAvailable: appConfig.settings_display_passkeys,
     passkeysMaxCount: appConfig.passkeys_account_passkeys_max,
     diceEmojies: appConfig.emojies_send_dice,

@@ -8,15 +8,18 @@ import { ANIMATION_END_DELAY } from '../../config';
 import buildClassName from '../../util/buildClassName';
 import { ANIMATION_DURATION } from '../story/helpers/ribbonAnimation';
 
+import useSelector from '../../hooks/data/useSelector';
 import useForumPanelRender from '../../hooks/useForumPanelRender';
 import useHistoryBack from '../../hooks/useHistoryBack';
 import useLastCallback from '../../hooks/useLastCallback';
 import useOldLang from '../../hooks/useOldLang';
 import useScrolledState from '../../hooks/useScrolledState';
 import useShowTransitionDeprecated from '../../hooks/useShowTransitionDeprecated';
+import useStoryPublisher from '../story/hooks/useStoryPublisher';
 import useLeftHeaderButtonRtlForumTransition from './main/hooks/useLeftHeaderButtonRtlForumTransition';
 
-import StoryRibbon from '../story/StoryRibbon';
+import StoryPublisherModal from '../story/StoryPublisherModal';
+import StoryRibbon, { selectHasStoryRibbonPeers } from '../story/StoryRibbon';
 import StoryToggler from '../story/StoryToggler';
 import Button from '../ui/Button';
 import DropdownMenu from '../ui/DropdownMenu';
@@ -50,6 +53,9 @@ const ArchivedChats = ({
   const lang = useOldLang();
   const { isAtBeginning, handleScroll, updateScrollState } = useScrolledState();
   const isScrolled = !isAtBeginning;
+  const hasArchivedStories = useSelector(selectHasArchivedStoryRibbonPeers);
+  const isRibbonOpen = hasArchivedStories && Boolean(isStoryRibbonShown);
+  const { storyFile, onCreateStory, closeStoryPublisher } = useStoryPublisher();
 
   useHistoryBack({
     isActive,
@@ -81,22 +87,23 @@ const ArchivedChats = ({
     transitionClassNames: storyRibbonClassNames,
     isClosing: isStoryRibbonClosing,
   } = useShowTransitionDeprecated(
-    isStoryRibbonShown, undefined, undefined, '', false, ANIMATION_DURATION + ANIMATION_END_DELAY,
+    isRibbonOpen, undefined, undefined, '', false, ANIMATION_DURATION + ANIMATION_END_DELAY,
   );
+  const hasStoryRibbon = hasArchivedStories && shouldRenderStoryRibbon;
 
   useEffect(() => {
     if (!isActive) return;
 
     const chatList = containerRef.current?.querySelector<HTMLElement>('.chat-list') ?? undefined;
     updateScrollState(chatList);
-  }, [isActive, shouldRenderStoryRibbon, updateScrollState]);
+  }, [isActive, hasStoryRibbon, updateScrollState]);
 
   return (
     <div ref={containerRef} className="ArchivedChats">
       <div
         className={buildClassName(
           'left-header',
-          !shouldRenderStoryRibbon && isScrolled && 'left-header-shadow',
+          !hasStoryRibbon && isScrolled && 'left-header-shadow',
         )}
       >
         {lang.isRtl && <div className="DropdownMenuFiller" />}
@@ -117,7 +124,7 @@ const ArchivedChats = ({
         />
         {shouldRenderTitle && <h3 className={titleClassNames}>{lang('ArchivedChats')}</h3>}
         <div className="story-toggler-wrapper">
-          <StoryToggler canShow isArchived />
+          <StoryToggler canShow={hasArchivedStories} isArchived />
         </div>
         {archiveSettings.isHidden && (
           <DropdownMenu
@@ -134,15 +141,16 @@ const ArchivedChats = ({
       <div
         className={buildClassName(
           'chat-list-wrapper',
-          shouldRenderStoryRibbon && 'with-story-ribbon',
-          storyRibbonClassNames,
+          hasStoryRibbon && 'with-story-ribbon',
+          hasArchivedStories && storyRibbonClassNames,
         )}
       >
-        {shouldRenderStoryRibbon && (
+        {hasStoryRibbon && (
           <StoryRibbon
             isArchived
             className={buildClassName(isScrolled && 'left-header-shadow')}
             isClosing={isStoryRibbonClosing}
+            onCreateStory={onCreateStory}
           />
         )}
         <ChatList
@@ -152,10 +160,11 @@ const ArchivedChats = ({
           isMainList
           foldersDispatch={foldersDispatch}
           archiveSettings={archiveSettings}
-          isStoryRibbonShown={isStoryRibbonShown}
+          isStoryRibbonShown={hasArchivedStories ? isRibbonOpen : undefined}
           onScroll={handleScroll}
         />
       </div>
+      <StoryPublisherModal isOpen={Boolean(storyFile)} file={storyFile} onClose={closeStoryPublisher} />
       {shouldRenderForumPanel && (
         <ForumPanel
           isOpen={isForumPanelOpen}
@@ -167,5 +176,9 @@ const ArchivedChats = ({
     </div>
   );
 };
+
+function selectHasArchivedStoryRibbonPeers(global: GlobalState) {
+  return selectHasStoryRibbonPeers(global, true);
+}
 
 export default memo(ArchivedChats);

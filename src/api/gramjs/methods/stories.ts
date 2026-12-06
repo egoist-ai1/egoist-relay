@@ -559,11 +559,21 @@ export async function publishStory({
   caption,
   pinned = false,
   period = 86400,
+  privacy = 'all',
+  noForwards = false,
+  duration = 0,
+  width = 720,
+  height = 1280,
 }: {
   file: File;
   caption?: string;
   pinned?: boolean;
   period?: number;
+  privacy?: 'all' | 'contacts' | 'closeFriends';
+  noForwards?: boolean;
+  duration?: number;
+  width?: number;
+  height?: number;
 }): Promise<boolean> {
   try {
     const inputFile = await uploadFile(file);
@@ -576,9 +586,9 @@ export async function publishStory({
         mimeType: file.type || 'video/mp4',
         attributes: [
           new GramJs.DocumentAttributeVideo({
-            duration: 0,
-            w: 720,
-            h: 1280,
+            duration: Math.max(0, Math.round(duration)),
+            w: width || 720,
+            h: height || 1280,
             supportsStreaming: true,
           }),
         ],
@@ -589,13 +599,20 @@ export async function publishStory({
       });
     }
 
+    const privacyRules = privacy === 'closeFriends'
+      ? [new GramJs.InputPrivacyValueAllowCloseFriends()]
+      : privacy === 'contacts'
+        ? [new GramJs.InputPrivacyValueAllowContacts()]
+        : [new GramJs.InputPrivacyValueAllowAll()];
+
     const request = new GramJs.stories.SendStory({
       peer: new GramJs.InputPeerSelf(),
       media: inputMedia,
-      privacyRules: [new GramJs.InputPrivacyValueAllowAll()],
+      privacyRules,
       randomId: generateRandomBigInt(),
       caption,
       pinned: pinned ? true : undefined,
+      noforwards: noForwards ? true : undefined,
       period,
     });
 

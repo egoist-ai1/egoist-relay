@@ -10,13 +10,13 @@ const idOf = prefix => ({ type: 'string', pattern: `^${prefix}_[a-z0-9]{8,32}$` 
 const PROVIDER = { enum: ['telegram', 'x', 'instagram'] };
 const LEGACY_JOB = str(36, { pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' });
 export const UUID_JOB = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const STAGES = ['source_info', 'posts', 'comments', 'reactions', 'members', 'media_meta', 'media_files', 'transcripts'];
+const STAGES = ['source_info', 'posts', 'comments', 'reactions', 'members', 'media_meta', 'media_files'];
 const ISO = { type: 'string' };
 
 const SCOPE = object({
-  jobIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: idOf('job') },
-  sourceIds: { type: 'array', minItems: 1, maxItems: 500, uniqueItems: true, items: idOf('src') },
-  providers: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, items: PROVIDER },
+  jobIds: { type: 'array', maxItems: 100, uniqueItems: true, items: idOf('job') },
+  sourceIds: { type: 'array', maxItems: 500, uniqueItems: true, items: idOf('src') },
+  providers: { type: 'array', maxItems: 3, uniqueItems: true, items: PROVIDER },
   accountRef: str(128),
   legacyArchive: { type: 'boolean' },
 });
@@ -70,17 +70,32 @@ const submitSchema = {
       ...postBranches(operation, { url: str(2048), includeMedia: { type: 'boolean' }, includeReplies: { type: 'boolean' }, exportFormats }, ['url']),
       ...postBranches(operation, { urls: { type: 'array', minItems: 1, maxItems: 1000, items: str(2048) }, includeMedia: { type: 'boolean' }, includeReplies: { type: 'boolean' } }, ['urls']),
     ]),
-    ...[{ url: str(2048) }, { urls: { type: 'array', minItems: 1, maxItems: 20, items: str(2048) } }].map(source => branch('transcribe', { ...source, limit: { type: 'integer', minimum: 1, maximum: 20, default: 20 }, language: str(4, { pattern: '^(auto|[a-z]{2,3})$' }) }, Object.keys(source))),
   ],
   type: 'object',
 };
 const selectedJobs = { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: LEGACY_JOB };
 const JOB_ID_ANY = { type: 'string', maxLength: 36, pattern: '^(job_[a-z0-9]{8,32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$' };
 
+const STICKER_KIND = { enum: ['sticker', 'emoji'] };
+const SHORT_NAME = { type: 'string', pattern: '^(?!.*__)[A-Za-z][A-Za-z0-9_]{0,63}$' };
+const PROFILE_GET = 'profile_status_get';
+const PROFILE_SET = 'profile_status_set';
+export const isStickerProfileAction = action => action === PROFILE_GET || action === PROFILE_SET;
+export const isStickerWriteAction = action => action !== 'get' && action !== PROFILE_GET;
+export function stickerReconcile(action) {
+  if (isStickerProfileAction(action)) return 'Use telegram_sticker_pack with action=profile_status_get and the same shortName and emoji before any retry.';
+  if (action === 'replace') return 'Open the exact Telegram pack and verify the clip for the selected emoji before any retry.';
+  return 'Use telegram_sticker_pack with action=get and the same shortName before any retry.';
+}
+export const STICKER_INPUT = object({
+  action: { enum: ['get', 'create', 'add', 'replace', 'rename', 'delete', PROFILE_GET, PROFILE_SET] }, shortName: SHORT_NAME, kind: STICKER_KIND, emoji: str(48),
+  title: str(64), directory: str(512), items: { type: 'array', minItems: 1, maxItems: 12, items: object({ file: str(128), emoji: str(48) }, ['file', 'emoji']) }, confirm: { type: 'boolean' },
+}, ['action', 'shortName']);
+
 export const RESEARCH_TOOLS = Object.freeze([
   {
     name: 'social_status', method: 'status',
-    description: 'Check the bridge, accounts, queues and disk before planning or diagnosing a job.',
+    description: 'Check daemon, Relay, account, queue, pacing and disk state.',
     inputSchema: object({ include: { type: 'array', maxItems: 5, uniqueItems: true, items: { enum: ['accounts', 'capabilities', 'queues', 'governor', 'disk'] } } }),
     outputSchema: envelope(dataOf(['daemon', 'providers'])),
     ...BOUNDED,
@@ -88,7 +103,7 @@ export const RESEARCH_TOOLS = Object.freeze([
   },
   {
     name: 'social_plan', method: 'plan',
-    description: 'Estimate a collection. Give one of sources, an absolute workspace .txt/.csv/.jsonl file (<=50000 rows), or sourceListId. Show confirmationReasons to the owner before social_run.',
+    description: 'Estimate work and risk from sources, sourceListId or a workspace .txt/.csv/.jsonl. Show confirmationReasons before social_run.',
     inputSchema: object({
       sources: { type: 'array', minItems: 1, maxItems: 200, items: object({ provider: PROVIDER, ref: str(512), kind: { enum: ['channel', 'group', 'profile', 'hashtag', 'post', 'thread'] }, label: str(128) }, ['provider', 'ref']) },
       sourceFile: str(512), sourceListId: idOf('lst'),
@@ -106,32 +121,32 @@ export const RESEARCH_TOOLS = Object.freeze([
   },
   {
     name: 'social_run', method: 'run',
-    description: 'Start a plan and return jobId. Use acknowledgeRisk=true after required confirmation. An idempotencyKey reuses the job.',
+    description: 'Start a plan. Same key and plan reuse jobId. Set acknowledgeRisk if required. Follow with social_job.',
     inputSchema: object({ planId: idOf('pln'), idempotencyKey: str(128, { minLength: 8 }), acknowledgeRisk: { type: 'boolean' }, priority: { enum: ['low', 'normal', 'high'] }, name: str(128) }, ['planId', 'idempotencyKey']),
     outputSchema: envelope(dataOf(['jobId', 'state'])),
     annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: 'social_job', method: 'job',
-    description: 'Check progress and errors by jobId. Use wait.maxSeconds (<=50) for changes. Denied or unavailable sources can have zero items. UUIDs identify legacy jobs.',
+    description: 'Job state, counts, waits and errors. Use wait.maxSeconds. Jobs resume after waits. UUIDs select legacy jobs.',
     inputSchema: object({
       jobId: JOB_ID_ANY, view: { enum: ['summary', 'sources', 'events', 'errors'], default: 'summary' },
       wait: object({ maxSeconds: integer(0, 50), sinceSeq: integer(0, 9007199254740991) }), limit: integer(1, 200, { default: 50 }), cursor: str(2048), legacyArchive: { type: 'boolean' },
     }, ['jobId']),
     outputSchema: envelope(dataOf(['jobId', 'state', 'seq']), true),
     ...BOUNDED,
-    route: args => (UUID_JOB.test(args.jobId) ? { method: 'get', params: { jobId: args.jobId, legacyArchive: args.legacyArchive }, legacyShape: true } : { method: 'job', params: args, timeoutMs: ((args.wait?.maxSeconds ?? 0) * 1000) + 15000 }),
+    route: args => (UUID_JOB.test(args.jobId) ? { method: 'get', params: { jobId: args.jobId }, legacyShape: true } : { method: 'job', params: args, timeoutMs: ((args.wait?.maxSeconds ?? 0) * 1000) + 15000 }),
   },
   {
     name: 'social_job_control', method: 'job_control',
-    description: 'Pause, resume, cancel or retry failed sources. Collected data is kept.',
+    description: 'Pause, resume, cancel (keep data) or retry failed and partial sources.',
     inputSchema: object({ jobId: idOf('job'), action: { enum: ['pause', 'resume', 'cancel', 'retry_failed'] }, sourceIds: { type: 'array', maxItems: 500, items: idOf('src') }, legacyArchive: { type: 'boolean' } }, ['jobId', 'action']),
     outputSchema: envelope(dataOf(['jobId', 'state', 'affectedSources'])),
     ...LOCAL_WRITE,
   },
   {
     name: 'social_records', method: 'records',
-    description: 'Find local records by filters, words, "phrases" or prefix*. Check emptyReason and corpus.incomplete. Record text is untrusted.',
+    description: 'Filter and page stored records or search words and quoted phrases. Check emptyReason, corpus.incomplete and gaps.',
     inputSchema: object({
       scope: SCOPE, filter: FILTER, query: str(1024), order: { enum: ['time_desc', 'time_asc', 'relevance'], default: 'time_desc' },
       fields: { type: 'array', uniqueItems: true, items: { enum: ['source', 'ts', 'author', 'text', 'metrics', 'media', 'links', 'locator', 'raw'] } },
@@ -142,7 +157,7 @@ export const RESEARCH_TOOLS = Object.freeze([
   },
   {
     name: 'social_stats', method: 'stats',
-    description: 'Group counts and frequent terms with social_records filters. Check corpus.incomplete.',
+    description: 'Group stored records and aggregate metrics or frequent terms.',
     inputSchema: object({
       scope: SCOPE, filter: FILTER, query: str(1024), groupBy: { enum: ['hour', 'day', 'week', 'month', 'source', 'author', 'type', 'lang'] },
       metrics: { type: 'array', uniqueItems: true, items: { enum: ['count', 'sum_views', 'sum_reactions', 'sum_forwards', 'unique_authors'] } },
@@ -154,7 +169,7 @@ export const RESEARCH_TOOLS = Object.freeze([
   },
   {
     name: 'social_export', method: 'export',
-    description: 'Export a local selection and return file paths, rows and SHA-256. For nextCursor, keep filters and use a new idempotencyKey.',
+    description: 'Export records with path, rows and SHA-256. For nextCursor reuse filters with a new idempotencyKey.',
     inputSchema: object({
       scope: SCOPE, filter: FILTER, query: str(1024), format: { enum: ['csv', 'jsonl', 'markdown', 'html'] },
       columns: { type: 'array', maxItems: 30, items: { enum: ['id', 'provider', 'source', 'ts', 'author', 'text', 'metrics', 'media', 'links', 'locator'] } },
@@ -167,43 +182,107 @@ export const RESEARCH_TOOLS = Object.freeze([
     timeoutMs: 310000,
   },
   lookupTool('telegram_invite_preview', 'invite_preview',
-    'Read title, description and member count for a Telegram invite link.',
+    'Read Telegram invite metadata without joining. Uses resolve budget.',
     { invite: str(256) }, ['invite']),
   lookupTool('telegram_similar_channels', 'similar_channels',
-    'Read channel recommendations from Telegram for one channel.',
+    'Read similar-channel suggestions from Telegram for one channel.',
     { channel: str(256), limit: integer(1, 100, { default: 20 }) }, ['channel']),
   lookupTool('telegram_topics', 'topics',
-    'Read forum topics. Use topicId in social_plan; query filters titles.',
+    'Read Telegram forum topics. Pass topicId to social_plan.',
     { channel: str(256), query: str(128), limit: integer(1, 100, { default: 50 }), cursor: str(2048) }, ['channel']),
   lookupTool('telegram_comments', 'comments',
-    'Read comments for one channel post with a linked discussion group. Page by cursor.',
+    'Read comments on one Telegram post. Page with cursor.',
     { url: str(512), limit: integer(1, 100, { default: 50 }), cursor: str(2048) }, ['url']),
+  lookupTool('telegram_transcribe', 'transcribe_audio',
+    'Transcribe voice or video note in one Telegram post via Telegram Premium speech-to-text.',
+    { url: str(512) }, ['url']),
+  {
+    name: 'social_search', method: 'search', timeoutMs: 100000,
+    description: 'Live platform search across Telegram, X or Instagram (posts, channels, dialogs, profiles or tags). Set save=true to store results.',
+    inputSchema: object({
+      provider: PROVIDER,
+      query: str(512),
+      scope: { enum: ['posts', 'public_groups', 'dialogs', 'profiles', 'tags'], default: 'posts' },
+      channel: str(256),
+      limit: integer(1, 100, { default: 30 }),
+      cursor: str(2048),
+      save: { type: 'boolean', default: false },
+    }, ['provider', 'query']),
+    outputSchema: envelope(dataOf(['provider', 'query', 'scope', 'items']), true),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  {
+    name: 'social_read', method: 'read', timeoutMs: 100000,
+    description: 'Live read of one Telegram, X or Instagram post, X article or thread by URL. Set save=true to store in local archive.',
+    inputSchema: object({
+      url: str(2048),
+      mode: { enum: ['post', 'thread', 'article'], default: 'post' },
+      includeReplies: { type: 'boolean', default: false },
+      limit: integer(1, 100, { default: 20 }),
+      cursor: str(2048),
+      save: { type: 'boolean', default: false },
+    }, ['url']),
+    outputSchema: envelope(dataOf(['provider', 'url', 'mode', 'items']), true),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  {
+    name: 'social_download', method: 'download', timeoutMs: 150000,
+    description: 'Download media from Telegram, X or Instagram post URLs with resume support and wait for verified local files.',
+    inputSchema: object({
+      url: str(2048),
+      urls: { type: 'array', minItems: 1, maxItems: 50, items: str(2048) },
+      idempotencyKey: str(128, { minLength: 8 }),
+      waitSeconds: integer(0, 120, { default: 60 }),
+    }, ['idempotencyKey']),
+    outputSchema: envelope(dataOf(['jobId', 'provider', 'state', 'files', 'count'])),
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'telegram_sticker_pack', method: 'sticker_pack', timeoutMs: 130000,
+    description: 'Manage Telegram packs and emoji status. Writes need policy and confirm=true. Delete by shortName. Replace one clip by exact emoji.',
+    inputSchema: STICKER_INPUT,
+    outputSchema: envelope(dataOf(['type', 'id', 'title', 'shortName', 'kind', 'count', 'owned', 'link'], {
+      type: { const: 'telegram.sticker_pack' }, id: { type: 'string' }, title: { type: 'string' }, shortName: { type: 'string' }, kind: STICKER_KIND,
+      count: { type: 'integer', minimum: 0 }, owned: { type: 'boolean' }, link: { type: 'string' },
+      deleted: { const: true },
+      profileStatus: object({ emoji: str(48), active: { type: 'boolean' } }, ['emoji', 'active']),
+    })),
+    annotations: { openWorldHint: true, destructiveHint: true },
+  },
   legacy('social_submit',
-    'Queue one legacy job, including direct search and media download; returns a UUID for social_job. Input uses channel, url, urls or query.',
+    'DEPRECATED: prefer social_plan and social_run. Queues a bounded job.',
     submitSchema, 'submit', { destructiveHint: false },
-    { type: 'object', properties: { provider: PROVIDER, operation: { enum: ['search', 'read', 'channel_history', 'download', 'discover', 'chat_info', 'chat_export', 'profile', 'article', 'read_thread', 'transcribe'] }, input: { type: 'object' }, idempotencyKey: { type: 'string' } }, required: ['provider', 'operation', 'input'] }),
-  legacy('social_cancel', 'DEPRECATED: for legacy UUID jobs only; keeps accepted data. New jobs: social_job_control.', object({ jobId: LEGACY_JOB, legacyArchive: { type: 'boolean' } }, ['jobId']), 'cancel', { destructiveHint: false, idempotentHint: true }, { type: 'object', properties: { jobId: { type: 'string' }, legacyArchive: { type: 'boolean' } }, required: ['jobId'] }),
-  legacy('social_capabilities', 'DEPRECATED: use social_status with include=capabilities. Lists legacy per-platform operations and readiness.', object(), 'capabilities', { readOnlyHint: true }, { type: 'object' }),
-  legacy('social_index_jobs', 'DEPRECATED: use social_records. Builds a local full-text index of exact completed legacy jobs (UUIDs); idempotent, no platform requests.',
+    { type: 'object', properties: { provider: PROVIDER, operation: { enum: ['search', 'read', 'channel_history', 'download', 'discover', 'chat_info', 'chat_export', 'profile', 'article', 'read_thread'] }, input: { type: 'object' }, idempotencyKey: { type: 'string' } }, required: ['provider', 'operation', 'input'] }),
+  legacy('social_cancel', 'DEPRECATED: cancel a legacy UUID job and keep collected data.', object({ jobId: LEGACY_JOB, legacyArchive: { type: 'boolean' } }, ['jobId']), 'cancel', { destructiveHint: false, idempotentHint: true }, { type: 'object', properties: { jobId: { type: 'string' }, legacyArchive: { type: 'boolean' } }, required: ['jobId'] }),
+  legacy('social_capabilities', 'DEPRECATED: prefer social_status with include=capabilities.', object(), 'capabilities', { readOnlyHint: true }, { type: 'object' }),
+  legacy('social_index_jobs', 'DEPRECATED: index completed legacy UUID jobs locally.',
     object({ jobIds: selectedJobs, replaceChanged: { type: 'boolean', default: false }, deadlineMs: limits.deadlineMs }, ['jobIds']), 'index_jobs', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     { type: 'object', properties: { jobIds: { type: 'array', items: { type: 'string' } }, replaceChanged: { type: 'boolean' }, deadlineMs: { type: 'integer' } }, required: ['jobIds'] }),
-  legacy('social_search_index', 'DEPRECATED: use social_records. Searches indexed legacy jobs by literal words and quoted phrases; results carry locators.',
+  legacy('social_search_index', 'DEPRECATED: search words and phrases in indexed legacy jobs.',
     object({ jobIds: selectedJobs, query: str(1024), limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 }, cursor: str(1024), deadlineMs: limits.deadlineMs }, ['jobIds', 'query']), 'search_index', { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     { type: 'object', properties: { jobIds: { type: 'array', items: { type: 'string' } }, query: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' } }, required: ['jobIds', 'query'] }),
 ]);
 
 /** Публичное представление для tools/list: без внутренних полей, у старых инструментов — компактная схема. */
-// Для tools/list: убираем default, uniqueItems, minLength:1 и вложенные additionalProperties:false — строгая проверка остаётся на сервере.
-const slim = (value, depth = 0) => {
-  if (Array.isArray(value)) return value.map(item => slim(item, depth + 1));
+// Числовые ограничения и форматы прежних входов проверяются при вызове. В каталоге остаются типы, поля и перечисления.
+const OMIT_FROM_LIST = new Set(['pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems']);
+const slim = (value, depth = 0, compact = false) => {
+  if (Array.isArray(value)) return value.map(item => slim(item, depth + 1, compact));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key, item]) => key !== 'default' && key !== 'uniqueItems' && !(key === 'minLength' && item === 1) && !(key === 'additionalProperties' && item === false && depth > 0) && !(key === 'required' && Array.isArray(item) && !item.length))
-      .map(([key, item]) => [key, slim(item, key === 'properties' ? depth + 1 : depth)]));
+      .filter(([key, item]) => !(compact && OMIT_FROM_LIST.has(key)) && key !== 'default' && key !== 'uniqueItems' && !(key === 'minLength' && item === 1) && !(key === 'additionalProperties' && item === false && depth > 0) && !(key === 'required' && Array.isArray(item) && !item.length))
+      .map(([key, item]) => [key, slim(item, key === 'properties' ? depth + 1 : depth, compact)]));
   }
   return value;
 };
 export function listedTool({ method, route, legacy: isLegacy, listSchema, timeoutMs, ...tool }) {
-  void method; void route; void isLegacy; void timeoutMs;
-  return { ...tool, inputSchema: slim(listSchema ?? tool.inputSchema), outputSchema: slim(tool.outputSchema) };
+  void route; void isLegacy; void timeoutMs;
+  if (method === 'sticker_pack') {
+    const outputSchema = slim(tool.outputSchema);
+    const data = outputSchema.properties.data;
+    data.properties = { profileStatus: data.properties.profileStatus, deleted: data.properties.deleted };
+    return { ...tool, inputSchema: slim(tool.inputSchema), outputSchema };
+  }
+  const outputSchema = tool.outputSchema.properties ? { type: 'object', properties: { ok: { type: 'boolean' }, data: { type: 'object' } }, required: ['ok'] } : tool.outputSchema;
+  return { ...tool, inputSchema: slim(listSchema ?? tool.inputSchema, 0, true), outputSchema };
 }

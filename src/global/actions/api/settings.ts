@@ -746,7 +746,11 @@ addActionHandler('dismissSuggestion', async (global, actions, payload): Promise<
 
 addActionHandler('loadPeerColors', async (global): Promise<void> => {
   const generalHash = global.peerColors?.generalHash;
-  const profileHash = global.peerColors?.profileHash;
+  const profile = global.peerColors?.profile;
+  const hasProfileLevels = profile && Object.values(profile).every(({ channelMinLevel, groupMinLevel }) => (
+    channelMinLevel !== undefined && groupMinLevel !== undefined
+  ));
+  const profileHash = hasProfileLevels ? global.peerColors?.profileHash : undefined;
   const [generalResult, profileResult] = await Promise.all([
     callApi('fetchPeerColors', generalHash),
     callApi('fetchPeerProfileColors', profileHash),

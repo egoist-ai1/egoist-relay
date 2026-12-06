@@ -17,7 +17,12 @@
   border: none;
 
   background: none;
-  outline: none !important;
+
+  &:focus-visible {
+    border-radius: var(--border-radius-default);
+    outline: 0.125rem solid var(--color-focus);
+    outline-offset: 0.125rem;
+  }
 
   &[dir="rtl"] {
     right: auto;

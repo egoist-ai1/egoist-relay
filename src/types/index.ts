@@ -182,6 +182,7 @@ export interface AccountSettings {
   canTranslate: boolean;
   canTranslateChats: boolean;
   translationLanguage?: string;
+  chatTranslationById?: Record<string, { language: string; isEnabled: boolean }>;
   doNotTranslate: string[];
   translationTone?: TranslationTone;
   shouldPaidMessageAutoApprove: boolean;
@@ -345,6 +346,7 @@ export type MediaViewerPageBlock = ApiPageBlockPhoto | ApiPageBlockVideo;
 export type MediaViewerPageMedia = {
   blocks: MediaViewerPageBlock[];
   sourceIds: string[];
+  returnFocusId?: string;
   pageUrl?: string;
   chatId?: string;
   messageId?: number;
@@ -722,6 +724,9 @@ export type TranslatedMessage = {
   isPending?: boolean;
   text?: ApiFormattedText;
   summary?: TextSummary;
+  attempts?: number;
+  retryAt?: number;
+  requestId?: string;
 };
 
 export const TRANSLATION_TONES = ['neutral', 'formal', 'casual'] as const;
@@ -740,7 +745,6 @@ export type ChatTranslatedMessages = {
 };
 
 export type ChatRequestedTranslations = {
-  toLanguage?: string;
   manualMessages?: Record<number, string>;
   tone?: TranslationTone;
 };

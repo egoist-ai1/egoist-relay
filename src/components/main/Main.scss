@@ -189,14 +189,15 @@
   }
 
   @media (max-width: 600px) {
-    --left-column-max-width: calc(100vw - env(safe-area-inset-left));
+    --left-column-max-width: calc(100cqw - env(safe-area-inset-left));
+    --left-column-min-width: min(16rem, var(--left-column-max-width));
 
     top: 0;
     bottom: 0;
     left: env(safe-area-inset-left) !important;
     transform: translate3d(-100%, 0, 0);
 
-    width: calc(100vw - env(safe-area-inset-left)) !important;
+    width: var(--left-column-max-width) !important;
     max-width: none;
     height: auto;
     border-radius: 0;
@@ -276,7 +277,7 @@
     border-left: none;
 
     #Main.left-column-open & {
-      transform: translate3d(100vw, 0, 0);
+      transform: translate3d(100cqw, 0, 0);
     }
 
     #Main.right-column-open & {

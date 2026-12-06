@@ -28,6 +28,8 @@ type TauriApi = {
   version: string;
   updaterEnabled?: boolean;
   youtubePlayerSmoke?: boolean;
+  checkTelegramNews?: boolean;
+  checkTelegramDraft?: string;
   markTitleBarOverlay: (isOverlay: boolean, isMobile?: boolean) => Promise<void>;
   setNotificationsCount: (amount: number, isMuted?: boolean) => Promise<void>;
   openNewWindow: (url: string) => Promise<void>;

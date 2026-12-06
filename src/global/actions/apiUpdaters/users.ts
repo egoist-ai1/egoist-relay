@@ -179,6 +179,22 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
 
       return updatePeerFullInfo(global, id, { ttlPeriod });
     }
+
+    case 'updatePeerWallpaper': {
+      const { peerId, wallpaper, isWallpaperOverridden } = update;
+      if (isUserId(peerId)) {
+        return updateUserFullInfo(global, peerId, {
+          wallpaper,
+          isWallpaperOverridden,
+        });
+      }
+      return updateChatFullInfo(global, peerId, { wallpaper });
+    }
+
+    case 'updateMonoForumNoPaidException': {
+      actions.loadFullChat({ chatId: update.chatId, force: true });
+      return undefined;
+    }
   }
 
   return undefined;

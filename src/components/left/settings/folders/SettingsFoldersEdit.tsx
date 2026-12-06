@@ -41,6 +41,7 @@ import Icon from '../../../common/icons/Icon';
 import PrivateChatInfo from '../../../common/PrivateChatInfo';
 import Island, { IslandDescription, IslandOutside, IslandTitle } from '../../../gili/layout/Island';
 import Surface from '../../../gili/layout/Surface';
+import Checkbox from '../../../ui/Checkbox';
 import FloatingActionButton from '../../../ui/FloatingActionButton';
 import InputText from '../../../ui/InputText';
 import ListItem from '../../../ui/ListItem';
@@ -82,6 +83,39 @@ export const ERROR_NO_TITLE = 'Please provide a title for this folder.';
 export const ERROR_NO_CHATS = 'ChatList.Filter.Error.Empty';
 
 const DEFAULT_FOLDER_ICON = '🗂';
+
+function shiftEditedEntities(
+  entities: ApiMessageEntity[] | undefined,
+  leadingLen: number,
+  prevText: string,
+  nextText: string,
+): ApiMessageEntity[] {
+  if (!entities?.length) return [];
+  let prefixLen = 0;
+  const minLen = Math.min(prevText.length, nextText.length);
+  while (prefixLen < minLen && prevText[prefixLen] === nextText[prefixLen]) {
+    prefixLen += 1;
+  }
+  let suffixLen = 0;
+  while (
+    suffixLen < minLen - prefixLen
+    && prevText[prevText.length - 1 - suffixLen] === nextText[nextText.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1;
+  }
+  const editEndPrev = prevText.length - suffixLen;
+  const delta = nextText.length - prevText.length;
+
+  return entities
+    .filter((entity) => entity.offset >= leadingLen)
+    .flatMap((entity) => {
+      const relOffset = entity.offset - leadingLen;
+      const relEnd = relOffset + entity.length;
+      if (relEnd <= prefixLen) return [{ ...entity, offset: leadingLen + relOffset }];
+      if (relOffset >= editEndPrev) return [{ ...entity, offset: leadingLen + relOffset + delta }];
+      return [];
+    });
+}
 
 const SettingsFoldersEdit: FC<OwnProps & StateProps> = ({
   state,
@@ -185,27 +219,31 @@ const SettingsFoldersEdit: FC<OwnProps & StateProps> = ({
     return FOLDER_TITLE_MAX_LENGTH - (currentCustomEmoji ? currentCustomEmoji.length : 0);
   }, [currentCustomEmoji]);
 
+  const leadingLen = currentCustomEmoji ? currentCustomEmoji.length : 0;
+
   const setEmoticon = useCallback((_emoticon: string | ApiSticker) => {
-    let text = state.folder.title.text;
+    const baseText = state.folder.title.text.slice(leadingLen);
+    const tailEntities = (state.folder.title.entities || []).filter((entity) => entity.offset >= leadingLen);
+    let text = baseText;
     const entities: ApiMessageEntity[] = [];
     let emoticon = DEFAULT_FOLDER_ICON;
-    if (currentCustomEmoji) {
-      const { offset, length } = currentCustomEmoji;
-      text = text.replace(text.substring(offset, offset + length), '');
-    }
+    let nextLeadingLen = 0;
+
     if (typeof _emoticon === 'string') {
       emoticon = _emoticon;
     } else {
       const { id, emoji } = _emoticon;
+      const emojiLen = emoji?.length || 2;
+      nextLeadingLen = emoji ? emoji.length : 0;
 
       entities.push({
         type: ApiMessageEntityTypes.CustomEmoji,
         documentId: id,
         offset: 0,
-        length: emoji?.length || 2,
+        length: emojiLen,
       });
       if (emoji) {
-        text = `${emoji}${text}`;
+        text = `${emoji}${baseText}`;
         emoticon = emoji;
         if (text.length > folderTitleMaxLength) {
           text = text.slice(0, folderTitleMaxLength);
@@ -213,28 +251,45 @@ const SettingsFoldersEdit: FC<OwnProps & StateProps> = ({
       }
     }
 
+    const offsetShift = nextLeadingLen - leadingLen;
+    tailEntities.forEach((entity) => {
+      const shiftedOffset = entity.offset + offsetShift;
+      if (shiftedOffset >= 0 && shiftedOffset + entity.length <= text.length) {
+        entities.push({ ...entity, offset: shiftedOffset });
+      }
+    });
+
     dispatch({ type: 'setEmoticon', payload: emoticon });
     dispatch({ type: 'setTitle', payload: {
       text,
       entities,
     } });
-  }, [dispatch, currentCustomEmoji, state.folder.title, folderTitleMaxLength]);
+  }, [dispatch, leadingLen, state.folder.title, folderTitleMaxLength]);
 
   const handleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const { currentTarget } = event;
-
-    let title = currentTarget.value;
+    const prevBase = state.folder.title.text.slice(leadingLen);
+    const nextBase = currentTarget.value;
+    let title = nextBase;
+    const nextEntities: ApiMessageEntity[] = [];
 
     if (currentCustomEmoji) {
       const { emoji } = selectCustomEmoji(getGlobal(), currentCustomEmoji.documentId);
-      title = `${emoji}${title}`;
+      const nextPrefixLen = emoji?.length || 0;
+      title = `${emoji || ''}${nextBase}`;
+      nextEntities.push(currentCustomEmoji);
+      const shiftedTail = shiftEditedEntities(state.folder.title.entities, leadingLen, prevBase, nextBase)
+        .map((entity) => ({ ...entity, offset: entity.offset - leadingLen + nextPrefixLen }));
+      nextEntities.push(...shiftedTail);
+    } else {
+      nextEntities.push(...shiftEditedEntities(state.folder.title.entities, 0, prevBase, nextBase));
     }
 
     dispatch({ type: 'setTitle', payload: {
       text: title,
-      entities: currentCustomEmoji ? [currentCustomEmoji] : [],
+      entities: nextEntities,
     } });
-  }, [dispatch, currentCustomEmoji]);
+  }, [dispatch, currentCustomEmoji, leadingLen, state.folder.title]);
 
   const handleSubmit = useCallback(() => {
     dispatch({ type: 'setIsLoading', payload: true });
@@ -415,7 +470,7 @@ const SettingsFoldersEdit: FC<OwnProps & StateProps> = ({
                   <FolderIcon
                     emoji={state.folder.emoticon}
                     customEmojiId={currentCustomEmoji?.documentId}
-                    shouldAnimate={state.folder.noTitleAnimations}
+                    shouldAnimate={!state.folder.noTitleAnimations}
                   />
                 </div>
                 <FolderIconPickerMenu
@@ -426,6 +481,16 @@ const SettingsFoldersEdit: FC<OwnProps & StateProps> = ({
               </div>
             )}
           </Island>
+          {Boolean(state.folder.title.entities?.length) && (
+            <Island className="settings-folders-animation-toggle">
+              <Checkbox
+                label={lang('RelayFolderAnimateTitle')}
+                checked={!state.folder.noTitleAnimations}
+                disabled={!isCurrentUserPremium}
+                onCheck={(checked) => dispatch({ type: 'setNoTitleAnimations', payload: !checked })}
+              />
+            </Island>
+          )}
         </IslandOutside>
 
         {!isOnlyInvites && (

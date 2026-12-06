@@ -250,6 +250,15 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
       break;
     }
 
+    case 'updateNewStoryReaction': {
+      const { storyId } = update;
+      const selfId = global.currentUserId;
+      if (selfId && selectPeerStory(global, selfId, storyId)) {
+        actions.loadPeerStoriesByIds({ peerId: selfId, storyIds: [storyId] });
+      }
+      break;
+    }
+
     case 'updateStealthMode':
       global = updateStealthMode(global, update.stealthMode);
       setGlobal(global);

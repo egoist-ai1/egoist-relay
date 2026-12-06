@@ -60,6 +60,7 @@ import {
   buildMessageDraft,
 } from '../apiBuilders/messages';
 import {
+  buildApiWallpaper,
   buildLangStrings,
   buildPrivacyKey,
 } from '../apiBuilders/misc';
@@ -98,6 +99,7 @@ import {
 import localDb from '../localDb';
 import { scheduleMutedChatUpdate, scheduleMutedTopicUpdate } from '../scheduleUnmute';
 import { sendApiUpdate } from './apiUpdateEmitter';
+import { draftAudioTranscriptionUpdates, messageAudioTranscriptionUpdates } from './draftAudioTranscription';
 import { processMessageAndUpdateThreadInfo } from './entityProcessor';
 
 import LocalUpdatePremiumFloodWait from './UpdatePremiumFloodWait';
@@ -566,6 +568,13 @@ export function updater(update: Update) {
     });
 
     // Chats
+  } else if (update instanceof GramJs.UpdateReadFeed) {
+    const { peer, date, id } = update.maxPosition;
+    if (update.filterId === 0 && peer instanceof GramJs.PeerChannel && date > 0 && id > 0) {
+      sendApiUpdate({
+        '@type': 'updateChannelFeedReadPosition', position: { chatId: getApiChatIdFromMtpPeer(peer), date, id },
+      });
+    }
   } else if (update instanceof GramJs.UpdateReadHistoryInbox) {
     sendApiUpdate({
       '@type': 'updateThreadReadState',
@@ -623,6 +632,31 @@ export function updater(update: Update) {
       readState: {
         lastReadOutboxMessageId: update.readMaxId,
       },
+    });
+  } else if (update instanceof GramJs.UpdateReadMonoForumInbox) {
+    sendApiUpdate({
+      '@type': 'updateThreadReadState',
+      chatId: buildApiPeerId(update.channelId, 'channel'),
+      threadId: getApiChatIdFromMtpPeer(update.savedPeerId),
+      readState: {
+        lastReadInboxMessageId: update.readMaxId,
+      },
+    });
+  } else if (update instanceof GramJs.UpdateReadMonoForumOutbox) {
+    sendApiUpdate({
+      '@type': 'updateThreadReadState',
+      chatId: buildApiPeerId(update.channelId, 'channel'),
+      threadId: getApiChatIdFromMtpPeer(update.savedPeerId),
+      readState: {
+        lastReadOutboxMessageId: update.readMaxId,
+      },
+    });
+  } else if (update instanceof GramJs.UpdateMonoForumNoPaidException) {
+    sendApiUpdate({
+      '@type': 'updateMonoForumNoPaidException',
+      chatId: buildApiPeerId(update.channelId, 'channel'),
+      savedPeerId: getApiChatIdFromMtpPeer(update.savedPeerId),
+      isException: Boolean(update.exception),
     });
   } else if (
     update instanceof GramJs.UpdateDialogPinned
@@ -684,6 +718,23 @@ export function updater(update: Update) {
     sendApiUpdate({
       '@type': 'updateChatFoldersOrder',
       orderedIds: update.order,
+    });
+  } else if (update instanceof GramJs.UpdateDialogFilters) {
+    sendApiUpdate({
+      '@type': 'updateDialogFilters',
+    });
+  } else if (update instanceof GramJs.UpdateEditForumTopic) {
+    sendApiUpdate({
+      '@type': 'updateTopic',
+      chatId: getApiChatIdFromMtpPeer(update.peer),
+      topicId: update.topicId,
+    });
+  } else if (update instanceof GramJs.UpdatePeerWallpaper) {
+    sendApiUpdate({
+      '@type': 'updatePeerWallpaper',
+      peerId: getApiChatIdFromMtpPeer(update.peer),
+      wallpaper: update.wallpaper && buildApiWallpaper(update.wallpaper),
+      isWallpaperOverridden: Boolean(update.wallpaperOverridden),
     });
   } else if (update instanceof GramJs.UpdateChatParticipants) {
     const replacedMembers = buildChatMembers(update.participants);
@@ -1129,9 +1180,18 @@ export function updater(update: Update) {
       botId: id,
       commands: commandsArray.length ? commandsArray : undefined,
     });
+  } else if (update instanceof GramJs.UpdateTranscribedAudioFile) {
+    if (!update.pending) {
+      draftAudioTranscriptionUpdates.runCallbacks(update.transcriptionId.toString(), update.text);
+    }
   } else if (update instanceof GramJs.UpdateTranscribedAudio) {
+    if (!update.pending) {
+      messageAudioTranscriptionUpdates.runCallbacks(update.transcriptionId.toString(), update.text);
+    }
     sendApiUpdate({
       '@type': 'updateTranscribedAudio',
+      chatId: getApiChatIdFromMtpPeer(update.peer),
+      messageId: update.msgId,
       transcriptionId: update.transcriptionId.toString(),
       text: update.text,
       isPending: update.pending,
@@ -1184,6 +1244,14 @@ export function updater(update: Update) {
     const reaction = buildApiReaction(update.reaction);
     sendApiUpdate({
       '@type': 'updateSentStoryReaction',
+      peerId: getApiChatIdFromMtpPeer(update.peer),
+      storyId: update.storyId,
+      reaction,
+    });
+  } else if (update instanceof GramJs.UpdateNewStoryReaction) {
+    const reaction = buildApiReaction(update.reaction);
+    sendApiUpdate({
+      '@type': 'updateNewStoryReaction',
       peerId: getApiChatIdFromMtpPeer(update.peer),
       storyId: update.storyId,
       reaction,
@@ -1266,7 +1334,11 @@ export function updater(update: Update) {
     });
   } else if (update instanceof LocalUpdatePts || update instanceof LocalUpdateChannelPts) {
     // Do nothing, handled on the manager side
-  } else if (update instanceof GramJs.UpdateMessageID || update instanceof GramJs.UpdateShortSentMessage) {
+  } else if (
+    update instanceof GramJs.UpdateMessageID
+    || update instanceof GramJs.UpdateShortSentMessage
+    || update instanceof GramJs.UpdateStoryID
+  ) {
     // Do nothing, handled when sending the message
   } else if (DEBUG) {
     const params = typeof update === 'object' && 'className' in update ? update.className : update;

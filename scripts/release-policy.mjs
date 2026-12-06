@@ -15,6 +15,7 @@ export const SOURCE_FILES = ['LICENSE', 'package.json', 'package-lock.json', 'vi
   'tauri/installer-processes.ps1', 'tauri/installer-legacy-runtime.json',
   'installer/Cargo.toml', 'installer/Cargo.lock', 'installer/build.rs', 'installer/.cargo/config.toml'];
 const REMOVED_NETWORK_FILE = /^runtime\/(?:ciadpi\.exe$|egoist-tg-proxy\.exe$|xray(?:\.exe|-provenance\.json)$|telegram\/|licenses\/(?:(?:BYEDPI|WS|XRAY|XRAY-GO)-LICENSE\.txt$|xray-dependencies\/))/i;
+const REMOVED_TRANSCRIPTION_FILE = /^runtime\/(?:transcription\/|research-mcp\/src\/research\/transcribe-media\.mjs$)/i;
 const REMOVED_NETWORK_SOURCE = /^(?:scripts\/(?:app-dns|app-proxy|proxy-bridge|lagom-tunnel)(?:\.|\/)|scripts\/(?:import-lagom|build-personal)|tauri\/(?:installer-(?:dns|tunnel)-profile\.ps1|src\/(?:dns_profile|tunnel)\.rs))/i;
 const BLOCKED_PARTS = /^(?:\.git|node_modules|target|dist|release|\.cache|__pycache__|__tests__|screenshots?)$/i;
 const BLOCKED_FILE = /(?:^\.env(?:\.|$)|\.p(?:fx|12|em)$|\.key$|\.dpapi$|\.local\.json$|\.(?:db|sqlite3?|cookies?)$|(?:^|[-_.])(?:private|enrollment|cookies?|sessions?|credentials)(?=[-_.]|$).*\.(?:json|txt|log)$)/i;
@@ -92,7 +93,7 @@ export function publicRuntimeResources(manifest) {
   for (const entry of manifest.files) {
     assertSafeRelative(entry.path);
     requireCondition(entry.path.startsWith('runtime/') && isSafeSourcePath(entry.path)
-      && !isRemovedNetworkRuntime(entry.path), 'Only reviewed public runtime files may be installer resources');
+      && !isRemovedNetworkRuntime(entry.path) && !REMOVED_TRANSCRIPTION_FILE.test(entry.path), 'Only reviewed public runtime files may be installer resources');
     requireCondition(!Object.hasOwn(resources, `../${entry.path}`), 'Duplicate runtime resource');
     resources[`../${entry.path}`] = entry.path;
   }
@@ -231,6 +232,7 @@ export async function validateRuntime(root, manifest) {
     `Invalid runtime manifest entry: ${entry.path}`);
     requireCondition(isSafeSourcePath(entry.path), `Private runtime entry forbidden: ${entry.path}`);
     requireCondition(!isRemovedNetworkRuntime(entry.path), `Internal network runtime forbidden: ${entry.path}`);
+    requireCondition(!REMOVED_TRANSCRIPTION_FILE.test(entry.path), `Retired transcription runtime forbidden: ${entry.path}`);
     expected.set(entry.path, entry);
   }
   const retired = new Map();
@@ -241,7 +243,7 @@ export async function validateRuntime(root, manifest) {
     requireCondition(retiredManifest.schemaVersion === 1 && Array.isArray(retiredManifest.files), 'Invalid retired runtime allowlist');
     for (const entry of retiredManifest.files) {
       assertSafeRelative(entry.path);
-      requireCondition(isRemovedNetworkRuntime(entry.path) && !retired.has(entry.path) && !expected.has(entry.path)
+      requireCondition((isRemovedNetworkRuntime(entry.path) || REMOVED_TRANSCRIPTION_FILE.test(entry.path)) && !retired.has(entry.path) && !expected.has(entry.path)
         && /^[a-f0-9]{64}$/.test(entry.sha256) && Number.isSafeInteger(entry.bytes) && entry.bytes > 0,
       'Invalid retired runtime entry');
       retired.set(entry.path, entry);
@@ -344,9 +346,8 @@ export async function validateSourceImports(root, files) {
   return { checkedImports, scope: 'Resolved local TypeScript/JavaScript imports and essential production entry points' };
 }
 
-// Команды установщика зарегистрированы в оболочке, но в окнах приложения не выдаются.
-const COMMANDS_WITHOUT_CAPABILITY = new Set(['get_default_install_dir', 'choose_install_dir', 'minimize_installer', 'close_installer',
-  'launch_installed_app', 'perform_install']);
+// Команды без capability отсутствуют: каждая зарегистрированная команда должна иметь явный файл capability.
+const COMMANDS_WITHOUT_CAPABILITY = new Set();
 
 function stripRustComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');

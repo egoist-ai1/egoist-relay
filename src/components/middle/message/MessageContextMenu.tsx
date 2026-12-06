@@ -149,7 +149,6 @@ type OwnProps = {
   onShowSeenBy?: NoneToVoidFunction;
   onShowReactors?: NoneToVoidFunction;
   onTranslate?: NoneToVoidFunction;
-  onTranslateToLang?: (lang: string) => void;
   onTranslateWithTone?: (tone: TranslationTone) => void;
   onShowOriginal?: NoneToVoidFunction;
   onSelectLanguage?: NoneToVoidFunction;
@@ -262,7 +261,6 @@ const MessageContextMenu = ({
   onCopyMessages,
   onReactionPickerOpen,
   onTranslate,
-  onTranslateToLang,
   onTranslateWithTone,
   onShowOriginal,
   onSelectLanguage,
@@ -495,27 +493,9 @@ const MessageContextMenu = ({
           <MenuItem icon="favorite" onClick={onUnfaveSticker}>{oldLang('Stickers.RemoveFromFavorites')}</MenuItem>
         )}
         {canTranslate && (
-          <NestedMenuItem
-            icon="language"
-            submenu={(
-              <>
-                <MenuItem
-                  icon="language"
-                  onClick={() => (onTranslateToLang ? onTranslateToLang('ru') : onTranslate?.())}
-                >
-                  На русский (RU)
-                </MenuItem>
-                <MenuItem
-                  icon="language"
-                  onClick={() => (onTranslateToLang ? onTranslateToLang('en') : onTranslate?.())}
-                >
-                  To English (EN)
-                </MenuItem>
-              </>
-            )}
-          >
+          <MenuItem icon="language" onClick={onTranslate}>
             {oldLang('TranslateMessage')}
-          </NestedMenuItem>
+          </MenuItem>
         )}
         {canShowOriginal && (
           <MenuItem icon="language" onClick={onShowOriginal}>

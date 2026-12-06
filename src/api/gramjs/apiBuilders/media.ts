@@ -3,6 +3,7 @@ import { Api as GramJs } from '../../../lib/gramjs';
 import type {
   ApiAudio,
   ApiDocument,
+  ApiPhoto,
   ApiSticker,
   ApiVideo,
   ApiVoice,
@@ -20,6 +21,7 @@ import { generateWaveform } from '../../../util/generateWaveform';
 import { pick } from '../../../util/iteratees';
 import { toJSNumber } from '../../../util/numbers';
 import {
+  buildApiPhoto,
   buildApiPhotoPreviewSizes,
   buildApiPhotoSize,
   buildApiThumbnailFromPath,
@@ -43,6 +45,7 @@ export function buildApiPageDocument(document: GramJs.TypeDocument): ApiPageDocu
 export function buildApiVideoFromDocument(document: GramJs.Document, altDocuments?: GramJs.TypeDocument[], params?: {
   isSpoiler?: boolean;
   timestamp?: number;
+  videoCover?: GramJs.TypePhoto;
 }): ApiVideo | undefined {
   if (document instanceof GramJs.DocumentEmpty) {
     return undefined;
@@ -50,7 +53,10 @@ export function buildApiVideoFromDocument(document: GramJs.Document, altDocument
 
   const altVideos = altDocuments && buildAltVideosFromDocuments(altDocuments);
 
-  const { isSpoiler, timestamp } = params || {};
+  const { isSpoiler, timestamp, videoCover } = params || {};
+  const parsedVideoCover: ApiPhoto | undefined = videoCover instanceof GramJs.Photo
+    ? buildApiPhoto(videoCover)
+    : undefined;
 
   const {
     id, mimeType, thumbs, size, videoThumbs, attributes,
@@ -96,15 +102,16 @@ export function buildApiVideoFromDocument(document: GramJs.Document, altDocument
     supportsStreaming,
     isRound,
     isGif: Boolean(gifAttr),
-    thumbnail: buildApiThumbnailFromStripped(thumbs),
+    thumbnail: parsedVideoCover?.thumbnail || buildApiThumbnailFromStripped(thumbs),
     size: toJSNumber(size),
     isSpoiler,
     timestamp,
     hasVideoPreview,
-    previewPhotoSizes,
+    previewPhotoSizes: parsedVideoCover?.sizes || previewPhotoSizes,
     waveform,
     noSound: nosound,
     altVideos,
+    videoCover: parsedVideoCover,
     storyboardInfo,
   };
 }

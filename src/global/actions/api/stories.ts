@@ -722,13 +722,18 @@ addActionHandler('resetSelectedStoryAlbum', (global, actions, payload): ActionRe
 });
 
 addActionHandler('postStory', async (global, actions, payload): Promise<void> => {
-  const { file, caption, pinned, tabId = getCurrentTabId() } = payload;
+  const {
+    file, caption, pinned, period, privacy, noForwards, duration, width, height,
+    tabId = getCurrentTabId(),
+  } = payload;
   try {
     actions.showNotification({
       message: 'Загрузка истории в максимальном качестве...',
       tabId,
     });
-    const result = await callApi('publishStory', { file, caption, pinned });
+    const result = await callApi('publishStory', {
+      file, caption, pinned, period, privacy, noForwards, duration, width, height,
+    });
     if (result) {
       actions.showNotification({
         message: 'История успешно опубликована в Telegram!',

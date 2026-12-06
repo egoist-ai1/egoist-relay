@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-telegram-bot-api"
+description = "Enables the telegram_bot_api command without any pre-configured scope."
+commands.allow = ["telegram_bot_api"]
+
+[[permission]]
+identifier = "deny-telegram-bot-api"
+description = "Denies the telegram_bot_api command without any pre-configured scope."
+commands.deny = ["telegram_bot_api"]

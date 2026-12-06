@@ -1235,6 +1235,30 @@ export interface ActionPayloads {
     chatId: string;
     isEnabled: boolean;
   } & WithTabId;
+  updateChatProfileColor: {
+    chatId: string;
+    accountId: string;
+    colorId?: number;
+    forProfile?: boolean;
+    backgroundEmojiId?: string;
+    onComplete: (error?: 'boostsRequired' | 'failed') => void;
+  };
+  updateAccountColor: {
+    forProfile?: boolean;
+    colorId?: number;
+    backgroundEmojiId?: string;
+    onComplete?: (isSuccess: boolean) => void;
+  };
+  setChatWallpaper: {
+    chatId: string;
+    wallpaper?: import('../../api/types').ApiWallpaper;
+    forBoth?: boolean;
+    isRevert?: boolean;
+  } & WithTabId;
+  setChatTheme: {
+    chatId: string;
+    emoticon?: string;
+  };
   setMainProfileTab: {
     chatId: string;
     tab: ApiProfileTab;
@@ -1629,12 +1653,6 @@ export interface ActionPayloads {
     id: number;
   } & WithTabId;
 
-  markMessagesTranslationPending: {
-    chatId: string;
-    messageIds: number[];
-    toLanguageCode?: string;
-    tone?: TranslationTone;
-  };
   translateMessages: {
     chatId: string;
     messageIds: number[];
@@ -1736,6 +1754,12 @@ export interface ActionPayloads {
     file: File;
     caption?: string;
     pinned?: boolean;
+    period?: number;
+    privacy?: 'all' | 'contacts' | 'closeFriends';
+    noForwards?: boolean;
+    duration?: number;
+    width?: number;
+    height?: number;
   } & WithTabId;
   loadAllStories: undefined;
   loadAllHiddenStories: undefined;
@@ -2945,11 +2969,6 @@ export interface ActionPayloads {
   };
 
   transcribeAudio: {
-    chatId: string;
-    messageId: number;
-  };
-
-  cancelAudioTranscription: {
     chatId: string;
     messageId: number;
   };

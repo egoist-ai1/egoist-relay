@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useState } from '../../lib/teact/teact';
+import {
+  memo, useCallback, useEffect, useState,
+} from '../../lib/teact/teact';
 import { getActions } from '../../global';
 
 import { formatFileSize } from '../../util/textFormat';
@@ -17,6 +19,10 @@ interface OwnProps {
   onClose: () => void;
 }
 
+type StoryPrivacy = 'all' | 'contacts' | 'closeFriends';
+
+const STORY_PERIODS = [21600, 43200, 86400, 172800] as const;
+
 function StoryPublisherModal({
   isOpen,
   file,
@@ -28,6 +34,10 @@ function StoryPublisherModal({
   const [previewUrl, setPreviewUrl] = useState<string | undefined>();
   const [caption, setCaption] = useState<string>('');
   const [isPinned, setIsPinned] = useState<boolean>(false);
+  const [noForwards, setNoForwards] = useState<boolean>(false);
+  const [privacy, setPrivacy] = useState<StoryPrivacy>('all');
+  const [period, setPeriod] = useState<number>(86400);
+  const [videoMeta, setVideoMeta] = useState<{ duration: number; width: number; height: number }>();
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
 
   const isVideo = Boolean(file && (file.type.startsWith('video/') || file.name.endsWith('.mp4')));
@@ -36,6 +46,7 @@ function StoryPublisherModal({
     if (file) {
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
+      setVideoMeta(undefined);
       return () => {
         URL.revokeObjectURL(url);
       };
@@ -43,17 +54,28 @@ function StoryPublisherModal({
       setPreviewUrl(undefined);
       setCaption('');
       setIsPinned(false);
+      setNoForwards(false);
+      setPrivacy('all');
+      setPeriod(86400);
+      setVideoMeta(undefined);
       setIsPublishing(false);
     }
     return undefined;
   }, [file]);
 
-  const handleCaptionChange = useCallback((e: any) => {
-    setCaption(e.target.value);
+  const handleCaptionChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setCaption(e.currentTarget.value);
   }, []);
 
-  const handleTogglePinned = useCallback(() => {
-    setIsPinned((prev) => !prev);
+  const handleVideoMetadata = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const el = e.currentTarget;
+    if (el.videoWidth && el.videoHeight) {
+      setVideoMeta({
+        duration: Number.isFinite(el.duration) ? el.duration : 0,
+        width: el.videoWidth,
+        height: el.videoHeight,
+      });
+    }
   }, []);
 
   const handlePublish = useCallback(() => {
@@ -64,12 +86,18 @@ function StoryPublisherModal({
         file,
         caption: caption.trim() || undefined,
         pinned: isPinned,
+        period,
+        privacy,
+        noForwards,
+        duration: videoMeta?.duration,
+        width: videoMeta?.width,
+        height: videoMeta?.height,
       });
       onClose();
     } finally {
       setIsPublishing(false);
     }
-  }, [file, isPublishing, postStory, caption, isPinned, onClose]);
+  }, [file, isPublishing, postStory, caption, isPinned, period, privacy, noForwards, videoMeta, onClose]);
 
   if (!file || !previewUrl) {
     return undefined;
@@ -81,7 +109,7 @@ function StoryPublisherModal({
       onClose={onClose}
       hasCloseButton
       className={styles.root}
-      title="Новая история (PC Ultra Quality)"
+      title={lang('RelayStoryTitle')}
     >
       <div className={styles.content}>
         <div className={styles.previewContainer}>
@@ -93,6 +121,7 @@ function StoryPublisherModal({
               controls
               loop
               playsInline
+              onLoadedMetadata={handleVideoMetadata}
             />
           ) : (
             <img
@@ -101,9 +130,6 @@ function StoryPublisherModal({
               className={styles.mediaPreview}
             />
           )}
-          <div className={styles.qualityBadge}>
-            ⚡ Без сжатия (Original Bitrate)
-          </div>
         </div>
 
         <div className={styles.fileMeta}>
@@ -114,37 +140,76 @@ function StoryPublisherModal({
         <div className={styles.captionWrapper}>
           <InputText
             value={caption}
-            placeholder="Добавьте подпись к истории..."
+            placeholder={lang('RelayStoryCaptionPlaceholder')}
             onChange={handleCaptionChange}
             disabled={isPublishing}
           />
         </div>
 
+        <label className={styles.selectRow}>
+          <span>{lang('RelayStoryPrivacy')}</span>
+          <select
+            className={styles.select}
+            value={privacy}
+            disabled={isPublishing}
+            onChange={(e) => setPrivacy(e.currentTarget.value as StoryPrivacy)}
+          >
+            <option value="all">{lang('RelayStoryPrivacyAll')}</option>
+            <option value="contacts">{lang('RelayStoryPrivacyContacts')}</option>
+            <option value="closeFriends">{lang('RelayStoryPrivacyCloseFriends')}</option>
+          </select>
+        </label>
+
+        <label className={styles.selectRow}>
+          <span>{lang('RelayStoryDuration')}</span>
+          <select
+            className={styles.select}
+            value={period}
+            disabled={isPublishing}
+            onChange={(e) => setPeriod(Number(e.currentTarget.value))}
+          >
+            {STORY_PERIODS.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {lang('RelayStoryHours', { hours: Math.round(seconds / 3600) })}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className={styles.optionsRow}>
-          <span>Сохранить в профиле (Pinned)</span>
+          <span>{lang('RelayStoryPinToProfile')}</span>
           <input
             type="checkbox"
             checked={isPinned}
-            onChange={handleTogglePinned}
+            onChange={() => setIsPinned((prev) => !prev)}
+            disabled={isPublishing}
+          />
+        </label>
+
+        <label className={styles.optionsRow}>
+          <span>{lang('RelayStoryNoForwards')}</span>
+          <input
+            type="checkbox"
+            checked={noForwards}
+            onChange={() => setNoForwards((prev) => !prev)}
             disabled={isPublishing}
           />
         </label>
 
         <div className={styles.actions}>
           <Button
-            className={styles.cancelBtn}
+            color="translucent"
             onClick={onClose}
             disabled={isPublishing}
           >
-            Отмена
+            {lang('Cancel')}
           </Button>
           <Button
-            className={styles.publishBtn}
             onClick={handlePublish}
             disabled={isPublishing}
             isLoading={isPublishing}
           >
-            {isPublishing ? 'Загрузка...' : 'Опубликовать'}
+            {lang(isPublishing ? 'RelayStoryPublishing' : 'RelayStoryPublish')}
           </Button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useEffect } from '../../../../lib/teact/teact';
-import { getActions } from '../../../../global';
+import { getActions, getGlobal } from '../../../../global';
 
 import type { ChatTranslatedMessages, TranslationTone } from '../../../../types';
 
@@ -8,7 +8,9 @@ import { throttle } from '../../../../util/schedulers';
 
 const MESSAGE_LIMIT_PER_REQUEST = 20;
 const THROTTLE_DELAY = 500;
-const PENDING_TRANSLATIONS = new Map<string, Map<string, number[]>>();
+const MAX_TIMEOUT = 2 ** 31 - 1;
+const PENDING_TRANSLATIONS = new Map<string, Map<string, Set<number>>>();
+let queuedAccountId: string | undefined;
 
 export default function useMessageTranslation(
   chatTranslations: ChatTranslatedMessages | undefined,
@@ -16,20 +18,30 @@ export default function useMessageTranslation(
   messageId?: number,
   requestedLanguageCode?: string,
   tone?: TranslationTone,
+  isConnected?: boolean,
 ) {
   const cacheKey = requestedLanguageCode ? getTranslationCacheKey(requestedLanguageCode, tone) : undefined;
   const messageTranslation = cacheKey && messageId
     ? chatTranslations?.byLangCode[cacheKey]?.[messageId] : undefined;
 
-  const { isPending, text } = messageTranslation || {};
+  const { isPending, text, retryAt } = messageTranslation || {};
 
   useEffect(() => {
-    if (!chatId || !messageId || !cacheKey || !requestedLanguageCode) return;
+    if (!chatId || !messageId || !requestedLanguageCode || !isConnected || text
+      || isPending || (isPending === false && retryAt === undefined)) return undefined;
 
-    if (!text && isPending === undefined) {
+    let timeout: number | undefined;
+    const enqueueWhenReady = () => {
+      const wait = (retryAt || 0) - Date.now();
+      if (wait > 0) {
+        timeout = window.setTimeout(enqueueWhenReady, Math.min(wait, MAX_TIMEOUT));
+        return;
+      }
       addPendingTranslation(chatId, messageId, requestedLanguageCode, tone);
-    }
-  }, [chatId, text, isPending, messageId, cacheKey, requestedLanguageCode, tone]);
+    };
+    enqueueWhenReady();
+    return () => clearTimeout(timeout);
+  }, [chatId, text, isPending, retryAt, messageId, requestedLanguageCode, tone, isConnected]);
 
   if (!chatId || !messageId) {
     return {
@@ -44,9 +56,14 @@ export default function useMessageTranslation(
   };
 }
 
-const throttledProcessPending = throttle(processPending, THROTTLE_DELAY);
+const throttledProcessPending = throttle(processPending, THROTTLE_DELAY, false);
 
 function processPending() {
+  if (getGlobal().currentUserId !== queuedAccountId) {
+    PENDING_TRANSLATIONS.clear();
+    return;
+  }
+
   const { translateMessages } = getActions();
   let hasUnprocessed = false;
 
@@ -54,16 +71,18 @@ function processPending() {
     const { languageCode, tone } = parseTranslationCacheKey(cacheKey);
 
     chats.forEach((messageIds, chatId) => {
-      const messageIdsToTranslate = messageIds.slice(0, MESSAGE_LIMIT_PER_REQUEST);
+      const messageIdsToTranslate = Array.from(messageIds).slice(0, MESSAGE_LIMIT_PER_REQUEST);
 
-      if (messageIdsToTranslate.length < messageIds.length) {
+      if (messageIdsToTranslate.length < messageIds.size) {
         hasUnprocessed = true;
       }
 
       translateMessages({ chatId, messageIds: messageIdsToTranslate, toLanguageCode: languageCode, tone });
 
-      removePendingTranslations(chatId, messageIdsToTranslate, cacheKey);
+      messageIdsToTranslate.forEach((id) => messageIds.delete(id));
+      if (!messageIds.size) chats.delete(chatId);
     });
+    if (!chats.size) PENDING_TRANSLATIONS.delete(cacheKey);
   });
 
   if (hasUnprocessed) {
@@ -77,50 +96,19 @@ function addPendingTranslation(
   toLanguageCode: string,
   tone?: TranslationTone,
 ) {
-  const cacheKey = getTranslationCacheKey(toLanguageCode, tone);
-  const languageTranslations = PENDING_TRANSLATIONS.get(cacheKey) || new Map<string, number[]>();
-  const messageIds = languageTranslations.get(chatId) || [];
-
-  if (messageIds.includes(messageId)) {
-    throttledProcessPending();
-    return;
+  const { currentUserId } = getGlobal();
+  if (!currentUserId) return;
+  if (currentUserId !== queuedAccountId) {
+    PENDING_TRANSLATIONS.clear();
+    queuedAccountId = currentUserId;
   }
 
-  messageIds.push(messageId);
+  const cacheKey = getTranslationCacheKey(toLanguageCode, tone);
+  const languageTranslations = PENDING_TRANSLATIONS.get(cacheKey) || new Map<string, Set<number>>();
+  const messageIds = languageTranslations.get(chatId) || new Set<number>();
+  messageIds.add(messageId);
   languageTranslations.set(chatId, messageIds);
   PENDING_TRANSLATIONS.set(cacheKey, languageTranslations);
 
-  getActions().markMessagesTranslationPending({ chatId, messageIds, toLanguageCode, tone });
-
   throttledProcessPending();
-}
-
-function removePendingTranslations(
-  chatId: string,
-  messageIds: number[],
-  cacheKey: string,
-) {
-  const languageTranslations = PENDING_TRANSLATIONS.get(cacheKey);
-  if (!languageTranslations?.size) {
-    PENDING_TRANSLATIONS.delete(cacheKey);
-    return;
-  }
-
-  const oldMessageIds = languageTranslations.get(chatId);
-  if (!oldMessageIds?.length) {
-    languageTranslations.delete(chatId);
-    return;
-  }
-
-  const newMessageIds = oldMessageIds.filter((id) => !messageIds.includes(id));
-
-  if (!newMessageIds?.length) {
-    languageTranslations.delete(chatId);
-    if (!languageTranslations.size) {
-      PENDING_TRANSLATIONS.delete(cacheKey);
-    }
-    return;
-  }
-
-  languageTranslations.set(chatId, newMessageIds);
 }

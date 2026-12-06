@@ -9,6 +9,8 @@ import MemorySession from './Memory';
 export default class CallbackSession extends MemorySession {
   private _sessionData?: SessionData;
 
+  private _loadPromise?: Promise<void>;
+
   private _callback: (session?: SessionData) => void;
 
   private _authKeys: Record<number, AuthKey>;
@@ -27,26 +29,33 @@ export default class CallbackSession extends MemorySession {
       return;
     }
 
+    this._loadPromise ??= this._loadSavedSession(this._sessionData).finally(() => {
+      this._loadPromise = undefined;
+    });
+    await this._loadPromise;
+  }
+
+  private async _loadSavedSession(sessionData: SessionData) {
     const {
       mainDcId,
       keys,
       isTest,
-    } = this._sessionData;
+    } = sessionData;
     const {
       ipAddress,
       port,
     } = getDC(mainDcId);
 
+    const authKeys: Record<number, AuthKey> = {};
+    await Promise.all(Object.entries(keys).map(async ([dcId, key]) => {
+      const authKey = new AuthKey();
+      await authKey.setKey(bufferFromHex(key));
+      authKeys[Number(dcId)] = authKey;
+    }));
+
     this.setDC(mainDcId, ipAddress, port, isTest, true);
-
-    await Promise.all(Object.keys(keys)
-      .map(async (dcIdStr) => {
-        const dcId = Number(dcIdStr);
-        const key = bufferFromHex(keys[dcId]);
-
-        this._authKeys[dcId] = new AuthKey();
-        await this._authKeys[dcId].setKey(key);
-      }));
+    this._authKeys = authKeys;
+    this._sessionData = undefined;
   }
 
   setDC(dcId: number, serverAddress: string, port: number, isTestServer?: boolean, skipOnUpdate = false) {

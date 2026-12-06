@@ -8,6 +8,7 @@ import {
 import {
     type GenerationArgConfig, type GenerationEntryConfig, parseTl, serializeBytes, serializeDate,
 } from './generationHelpers';
+import legacyContent from './legacyTl';
 import schemeContent from './schemaTl';
 
 import { toSignedLittleBuffer } from '../Helpers';
@@ -15,7 +16,8 @@ import { toSignedLittleBuffer } from '../Helpers';
 // eslint-disable-next-line no-restricted-globals
 const CACHING_SUPPORTED = typeof self !== 'undefined' && self.localStorage !== undefined;
 
-const CACHE_KEY = 'GramJs:apiCache:4';
+export const LAYER = 236;
+const CACHE_KEY = `GramJs:apiCache:5:${LAYER}`;
 
 const BOOL_TRUE = bufferFromHex('b5757299');
 const BOOL_FALSE = bufferFromHex('379779bc');
@@ -40,6 +42,20 @@ export function buildApiFromTlSchema() {
         createClasses('constructor', definitions.constructors),
         createClasses('request', definitions.requests),
     );
+}
+
+export function buildLegacyConstructors(api: Record<string, any>) {
+    const [definitions] = extractParams(legacyContent);
+    const legacy = createClasses('constructor', definitions);
+    const constructors: Record<number, any> = {};
+    for (const { name, namespace, constructorId } of definitions) {
+        const legacyClass = namespace ? legacy[namespace][name] : legacy[name];
+        const currentClass = namespace ? api[namespace][name] : api[name];
+        // Старые объекты сохраняют исходный ID и поля, а билдеры узнают их по прототипу текущего типа
+        Object.setPrototypeOf(legacyClass.prototype, currentClass.prototype);
+        constructors[constructorId] = legacyClass;
+    }
+    return constructors;
 }
 
 function loadFromCache(): { constructors: GenerationEntryConfig[]; requests: GenerationEntryConfig[] } {
@@ -259,25 +275,19 @@ function createClasses(classesType: 'constructor' | 'request', params: Generatio
                                 serializeArg(x, argsConfig[arg])
                             ))));
                         } else if (argsConfig[arg].flagIndicator) {
-                            if (!Object.values(argsConfig)
-                                .some((f) => f.isFlag)) {
-                                buffers.push(new Uint8Array(4));
-                            } else {
-                                let flagCalculate = 0;
-                                for (const f in argsConfig) {
-                                    if (argsConfig[f].isFlag) {
-                                        if (((this as UnsaveVirtualClass)[f] === false && argsConfig[f].type === 'true')
-                                            || (this as UnsaveVirtualClass)[f] === undefined) {
-                                            flagCalculate |= 0;
-                                        } else {
-                                            flagCalculate |= 1 << argsConfig[f].flagIndex;
-                                        }
-                                    }
+                            const group = Number(arg.slice('flags'.length)) || 1;
+                            let mask = 0;
+                            for (const field in argsConfig) {
+                                const config = argsConfig[field];
+                                const value = (this as UnsaveVirtualClass)[field];
+                                if (config.isFlag && config.flagGroup === group && value !== undefined
+                                    && (value !== false || config.type !== 'true')) {
+                                    mask |= 1 << config.flagIndex;
                                 }
-                                const f = new Uint8Array(4);
-                                writeUint32LE(f, flagCalculate);
-                                buffers.push(f);
                             }
+                            const flags = new Uint8Array(4);
+                            writeUint32LE(flags, mask);
+                            buffers.push(flags);
                         } else {
                             buffers.push(serializeArg((this as UnsaveVirtualClass)[arg], argsConfig[arg]));
                         }

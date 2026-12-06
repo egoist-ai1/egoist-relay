@@ -10,7 +10,11 @@ import { getServerTime } from '../../../util/serverTime';
 import { DEFAULT_PRIMITIVES } from '../../../api/gramjs/gramjsBuilders';
 import { buildInputPasskeyCredential } from '../../../api/gramjs/gramjsBuilders/passkeys';
 import {
-  PasskeyCredentialNotFoundError, PasskeyLoginRequestedError, RPCError, UserAlreadyAuthorizedError,
+  isApiIdRejectedError,
+  PasskeyCredentialNotFoundError,
+  PasskeyLoginRequestedError,
+  RPCError,
+  UserAlreadyAuthorizedError,
 } from '../errors';
 import { WakeableTimer } from '../network/connectionPolicy';
 import Api from '../tl/api';
@@ -103,7 +107,7 @@ export async function checkAuthorization(client: TelegramClient, shouldThrow = f
     await client.invoke(new Api.updates.GetState());
     return true;
   } catch (err: unknown) {
-    if ((err instanceof Error && err.message === 'Disconnect') || shouldThrow) throw err;
+    if ((err instanceof Error && err.message === 'Disconnect') || shouldThrow || isApiIdRejectedError(err)) throw err;
     return false;
   }
 }
@@ -125,6 +129,8 @@ async function signInUserWithWebToken(
       throw new Error('SIGN_UP_REQUIRED');
     }
   } catch (err: unknown) {
+    if (isApiIdRejectedError(err)) throw err;
+
     if (err instanceof RPCError && err.errorMessage === 'SESSION_PASSWORD_NEEDED') {
       return signInWithPassword(client, apiCredentials, authParams, true);
     } else {
@@ -175,7 +181,7 @@ async function signInUser(
 
       break;
     } catch (err: any) {
-      if (typeof authParams.phoneNumber !== 'function') {
+      if (typeof authParams.phoneNumber !== 'function' || isApiIdRejectedError(err)) {
         throw err;
       }
 
@@ -219,6 +225,8 @@ async function signInUser(
 
       return result.user;
     } catch (err: unknown) {
+      if (isApiIdRejectedError(err)) throw err;
+
       if (err instanceof RPCError && err.errorMessage === 'SESSION_PASSWORD_NEEDED') {
         return signInWithPassword(client, apiCredentials, authParams);
       } else if (err instanceof Error) {
@@ -253,6 +261,7 @@ async function signInUser(
 
         return user;
       } catch (err: any) {
+        if (isApiIdRejectedError(err)) throw err;
         authParams.onError(err);
       }
     }
@@ -418,6 +427,8 @@ export async function signInUserWithPasskey(
 
     throw new Error('Unexpected sign up in passkey login');
   } catch (err: unknown) {
+    if (isApiIdRejectedError(err)) throw err;
+
     // We cannot call finishPasskeyLogin again with the same challenge
     refreshPasskeyLoginOption(client, apiCredentials, authParams);
 
@@ -517,6 +528,8 @@ async function signInWithPassword(
 
       return user;
     } catch (err: any) {
+      if (isApiIdRejectedError(err)) throw err;
+
       if (err instanceof Error && err.message === 'RESTART_AUTH') {
         return signInUser(client, apiCredentials, authParams);
       }

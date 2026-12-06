@@ -55,6 +55,7 @@ type OwnProps = {
   chatTranslations?: ChatTranslatedMessages;
   requestedChatTranslationLanguage?: string;
   requestedChatTranslationTone?: TranslationTone;
+  isConnected?: boolean;
   isOpen?: boolean;
   isMediaNsfw?: boolean;
   noCaptions?: boolean;
@@ -85,6 +86,7 @@ const EmbeddedMessage = ({
   chatTranslations,
   requestedChatTranslationLanguage,
   requestedChatTranslationTone,
+  isConnected,
   isMediaNsfw,
   noCaptions,
   pictogramActionIcon,
@@ -113,7 +115,7 @@ const EmbeddedMessage = ({
   const shouldTranslate = message && isMessageTranslatable(message);
   const { translatedText } = useMessageTranslation(
     chatTranslations, message?.chatId, shouldTranslate ? message?.id : undefined,
-    requestedChatTranslationLanguage, requestedChatTranslationTone,
+    requestedChatTranslationLanguage, requestedChatTranslationTone, isConnected,
   );
 
   const oldLang = useOldLang();

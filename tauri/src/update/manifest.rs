@@ -52,6 +52,18 @@ fn bad(m: &str) -> UpdateError {
 }
 
 impl Manifest {
+  pub fn installer_name(&self) -> &str {
+    &self.installer.name
+  }
+
+  pub fn installer_size(&self) -> u64 {
+    self.installer.size
+  }
+
+  pub fn installer_sha256(&self) -> &str {
+    &self.installer.sha256
+  }
+
   /// Разобрать байты манифеста (подпись уже проверена вызывающим).
   pub fn parse(bytes: &[u8]) -> UpdateResult<Manifest> {
     if bytes.len() > MANIFEST_MAX_BYTES {

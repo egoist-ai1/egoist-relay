@@ -3,8 +3,9 @@
   z-index: 3;
   inset: 0;
 
+  container: voice-record / inline-size;
   display: flex;
-  gap: 0.25rem;
+  gap: min(0.25rem, 4px);
   align-items: center;
 
   border-radius: var(--composer-control-radius);
@@ -21,6 +22,24 @@
 
 .deleteIcon {
   color: var(--color-error);
+}
+
+.transcribeIcon {
+  pointer-events: none;
+
+  flex-shrink: 0;
+
+  width: 1.25rem;
+  height: 1.25rem;
+
+  forced-color-adjust: none;
+  background-color: currentColor;
+
+  mask: url('../../../assets/font-icons/transcribe.svg') center / contain no-repeat;
+}
+
+.transcribeSpinner {
+  --spinner-size: 1.25rem;
 }
 
 .viewOnceActive {
@@ -98,10 +117,12 @@
 }
 
 .playButton {
+  --voice-record-play-size: 1.5rem;
+
   flex-shrink: 0;
 
-  width: 1.5rem !important;
-  height: 1.5rem;
+  width: var(--voice-record-play-size) !important;
+  height: var(--voice-record-play-size);
   padding: 0;
 
   animation: grow-control 0.2s ease-out;
@@ -148,4 +169,70 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.375rem;
   color: var(--color-text);
+}
+
+@container voice-record (max-width: 14rem) {
+  .sideButton {
+    --voice-record-control-size: clamp(max(24px, 1.125rem), 14cqi, 2.5rem);
+
+    width: var(--voice-record-control-size);
+    min-width: 0;
+    height: var(--voice-record-control-size);
+    min-height: 0;
+
+    :global(.icon) {
+      font-size: min(1rem, 20px);
+    }
+  }
+
+  .transcribeIcon {
+    width: min(1rem, 20px);
+    height: min(1rem, 20px);
+  }
+
+  .transcribeSpinner {
+    --spinner-size: min(1rem, 20px);
+  }
+
+  .pill {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0 min(0.25rem, 4px);
+
+    padding-inline: min(0.5rem, 6px);
+  }
+
+  .control {
+    width: 24px;
+    height: 24px;
+  }
+
+  .recordIndicator {
+    font-size: min(1rem, 20px);
+  }
+
+  .playButton {
+    --voice-record-play-size: 24px;
+
+    :global(.icon) {
+      font-size: 0.75rem;
+    }
+  }
+
+  .waveform {
+    width: 100%;
+  }
+
+  .timer {
+    grid-column: 1 / -1;
+    justify-self: end;
+
+    max-width: 100%;
+
+    font-size: clamp(12px, 6cqi, 0.875rem);
+    line-height: 1.2;
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
 }

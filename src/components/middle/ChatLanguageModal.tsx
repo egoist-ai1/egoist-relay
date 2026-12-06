@@ -15,6 +15,7 @@ import {
   selectTabState,
 } from '../../global/selectors';
 import buildClassName from '../../util/buildClassName';
+import { parseTranslationCacheKey } from '../../util/keys/translationKey';
 import renderText from '../common/helpers/renderText';
 
 import useLastCallback from '../../hooks/useLastCallback';
@@ -55,7 +56,6 @@ const ChatLanguageModal: FC<OwnProps & StateProps> = ({
   const {
     requestMessageTranslation,
     closeChatLanguageModal,
-    setSettingOption,
     requestChatTranslation,
   } = getActions();
 
@@ -68,7 +68,6 @@ const ChatLanguageModal: FC<OwnProps & StateProps> = ({
     if (messageId) {
       requestMessageTranslation({ chatId, id: messageId, toLanguageCode: langCode, tone: currentTone });
     } else {
-      setSettingOption({ translationLanguage: langCode });
       requestChatTranslation({ chatId, toLanguageCode: langCode });
     }
 
@@ -79,19 +78,19 @@ const ChatLanguageModal: FC<OwnProps & StateProps> = ({
     setSearch(e.target.value);
   });
 
-  const translateLanguages = useMemo(() => SUPPORTED_TRANSLATION_LANGUAGES.map((langCode: string) => {
+  const translateLanguages = useMemo(() => {
     const translatedNames = new Intl.DisplayNames([currentLanguageCode], { type: 'language' });
-    const translatedName = translatedNames.of(langCode)!;
 
-    const originalNames = new Intl.DisplayNames([langCode], { type: 'language' });
-    const originalName = originalNames.of(langCode)!;
+    return SUPPORTED_TRANSLATION_LANGUAGES.map((langCode: string) => {
+      const originalNames = new Intl.DisplayNames([langCode], { type: 'language' });
 
-    return {
-      langCode,
-      translatedName,
-      originalName,
-    } satisfies LanguageItem;
-  }), [currentLanguageCode]);
+      return {
+        langCode,
+        translatedName: translatedNames.of(langCode)!,
+        originalName: originalNames.of(langCode)!,
+      } satisfies LanguageItem;
+    });
+  }, [currentLanguageCode]);
 
   useEffect(() => {
     if (!isOpen) setSearch('');
@@ -155,11 +154,14 @@ export default memo(withGlobal<OwnProps>(
     const { chatId, messageId } = selectTabState(global).chatLanguageModal || {};
 
     const currentLanguageCode = selectLanguageCode(global);
-    const activeTranslationLanguage = chatId
+    const activeLanguage = chatId
       ? messageId
         ? selectRequestedMessageTranslationLanguage(global, chatId, messageId)
         : selectRequestedChatTranslationLanguage(global, chatId)
       : undefined;
+    const activeTranslationLanguage = messageId && activeLanguage
+      ? parseTranslationCacheKey(activeLanguage).languageCode
+      : activeLanguage;
 
     const currentTone = chatId && messageId
       ? selectRequestedMessageTranslationTone(global, chatId, messageId)

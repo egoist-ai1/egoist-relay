@@ -1724,7 +1724,7 @@ export default class MTProtoSender {
       this._pendingState.delete(state.msgId!);
       this._forgetSentState(state);
     }
-    this._sendQueue.extend(states);
+    this._sendQueue.extend(states.filter((state) => this.canReplayState(state)));
   }
 
   /**
@@ -1835,8 +1835,17 @@ export default class MTProtoSender {
     const pendingStates = this._pendingState.values();
     if (!pendingStates.length) return;
 
-    this._sendQueue.prepend(pendingStates);
     this._pendingState.clear();
+    this._sendQueue.prepend(pendingStates.filter((state) => this.canReplayState(state)));
+  }
+
+  private canReplayState(state: RequestState) {
+    if (!state.shouldNotResend) return true;
+
+    // Запрос мог выполниться до обрыва. Не отправляем мутацию с новым ID.
+    this._forgetSentState(state);
+    state.reject?.(Object.assign(new Error('ADAPTER_FAILED'), { completionUncertain: true }));
+    return false;
   }
 
   private _resetSessionTracking() {

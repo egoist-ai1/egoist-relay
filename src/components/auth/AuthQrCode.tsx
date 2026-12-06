@@ -82,14 +82,10 @@ const AuthQrCode = ({
 
   const transitionClassNames = useMediaTransitionDeprecated(isQrMounted);
 
-  useLayoutEffect(() => {
-    if (!authQrCode || !qrCode) {
-      return () => {
-        unmarkQrMounted();
-      };
-    }
+  useEffect(() => () => unmarkQrMounted(), []);
 
-    if (!isConnected) {
+  useLayoutEffect(() => {
+    if (!authQrCode || !qrCode || !isConnected) {
       return undefined;
     }
 
@@ -105,6 +101,7 @@ const AuthQrCode = ({
     });
 
     if (!isQrMounted) {
+      container.replaceChildren();
       qrCode.append(container);
       markQrMounted();
     }

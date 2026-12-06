@@ -349,6 +349,37 @@
   }
 }
 
+:is(.theme-variant-lagom-dark, .theme-variant-lagom-light) body.is-windows .MiddleHeader {
+  background: var(--color-background-secondary);
+
+  .header-tools {
+    background-color: inherit;
+  }
+
+  .ChatInfo {
+    .fullName {
+      font-size: 0.9375rem;
+      font-weight: var(--font-weight-semibold);
+      line-height: 1.25rem;
+    }
+
+    .status,
+    .typing-status {
+      font-size: 0.8125rem !important;
+      font-weight: var(--font-weight-normal) !important;
+      line-height: 1rem !important;
+    }
+
+    .overlay-avatar .inner {
+      outline-color: var(--color-background-secondary);
+    }
+  }
+
+  @container relayTelegram (min-width: 38rem) {
+    padding-inline: var(--space-4);
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

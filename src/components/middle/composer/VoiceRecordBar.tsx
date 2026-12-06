@@ -1,6 +1,8 @@
 import type { ElementRef } from '../../../lib/teact/teact';
 import { memo, useEffect, useRef, useState } from '../../../lib/teact/teact';
 
+import type { Result as VoiceRecording } from '../../../util/voiceRecording';
+
 import { requestMutation } from '../../../lib/fasterdom/fasterdom';
 import buildClassName from '../../../util/buildClassName';
 import captureKeyboardListeners from '../../../util/captureKeyboardListeners';
@@ -9,6 +11,7 @@ import { oggToWav } from '../../../util/oggToWav';
 import { fastRaf } from '../../../util/schedulers';
 import LiveWaveformRenderer from '../../../util/voiceRecording/liveWaveformRenderer';
 
+import useInterval from '../../../hooks/schedulers/useInterval';
 import useTimeout from '../../../hooks/schedulers/useTimeout';
 import useFlag from '../../../hooks/useFlag';
 import useLang from '../../../hooks/useLang';
@@ -18,6 +21,7 @@ import useResizeObserver from '../../../hooks/useResizeObserver';
 
 import Icon from '../../common/icons/Icon';
 import Button from '../../ui/Button';
+import Spinner from '../../ui/Spinner';
 
 import styles from './VoiceRecordBar.module.scss';
 
@@ -37,6 +41,9 @@ type OwnProps = {
   isVideo?: boolean;
   canSendOneTimeMedia?: boolean;
   isViewOnceEnabled?: boolean;
+  finalizedVoice?: VoiceRecording;
+  isTranscribing?: boolean;
+  onTranscribe?: NoneToVoidFunction;
   onPause: NoneToVoidFunction;
   onResume: NoneToVoidFunction;
   onCancel: NoneToVoidFunction;
@@ -46,6 +53,7 @@ type OwnProps = {
 
 const ICON_SWAP_ANIMATION_MS = 400;
 const TIMER_UPDATE_THROTTLE_MS = 30;
+const RECORDING_TIMER_INTERVAL_MS = 1000 / 30;
 
 const VoiceRecordBar = ({
   ref,
@@ -54,6 +62,9 @@ const VoiceRecordBar = ({
   isVideo,
   canSendOneTimeMedia,
   isViewOnceEnabled,
+  finalizedVoice,
+  isTranscribing,
+  onTranscribe,
   onPause,
   onResume,
   onCancel,
@@ -75,8 +86,9 @@ const VoiceRecordBar = ({
 
   const lang = useLang();
   const oldLang = useOldLang();
+  const transcribeLabel = onTranscribe ? lang('RelayTelegramTranscribe') : undefined;
 
-  const canReplay = Boolean(recording.getSnapshot || recording.getPlaybackMedia);
+  const canReplay = Boolean(finalizedVoice || recording.getSnapshot || recording.getPlaybackMedia);
 
   const releasePlayback = useLastCallback(() => {
     playbackGenerationRef.current++;
@@ -116,8 +128,9 @@ const VoiceRecordBar = ({
     if (isVideo) {
       media = await recording.getPlaybackMedia!();
     } else {
-      const snapshot = recording.getSnapshot!();
-      const wavBlob = await oggToWav(new Blob([snapshot.buffer as ArrayBuffer], { type: 'audio/ogg' }));
+      const ogg = finalizedVoice?.blob
+        ?? new Blob([recording.getSnapshot!().buffer as ArrayBuffer], { type: 'audio/ogg' });
+      const wavBlob = await oggToWav(ogg);
       url = URL.createObjectURL(wavBlob);
       media = new Audio(url);
     }
@@ -143,7 +156,8 @@ const VoiceRecordBar = ({
 
   const getPlaybackDuration = useLastCallback(() => {
     const mediaDuration = audioRef.current?.duration;
-    return mediaDuration && Number.isFinite(mediaDuration) ? mediaDuration : recording.getElapsedMs() / 1000;
+    return mediaDuration && Number.isFinite(mediaDuration)
+      ? mediaDuration : finalizedVoice?.duration ?? recording.getElapsedMs() / 1000;
   });
 
   const startPlaybackLoop = useLastCallback(() => {
@@ -223,7 +237,7 @@ const VoiceRecordBar = ({
     if (isPlaying) {
       audioRef.current?.pause();
     } else if (isPaused) {
-      if (audioRef.current) {
+      if (audioRef.current || finalizedVoice) {
         void handlePlayClick();
       } else {
         onResume();
@@ -253,8 +267,6 @@ const VoiceRecordBar = ({
     renderer.onSeek = handleSeek;
     rendererRef.current = renderer;
 
-    updateTimerText(timerRef.current, recording.getElapsedMs());
-
     const unsubscribe = subscribeToPeaks((peak) => renderer.pushPeak(peak));
 
     return () => {
@@ -279,24 +291,15 @@ const VoiceRecordBar = ({
     }
   }, [isPaused, recording, canReplay, releasePlayback]);
 
+  useInterval(() => {
+    if (!document.hidden) updateTimerText(timerRef.current, recording.getElapsedMs());
+  }, isPaused ? undefined : RECORDING_TIMER_INTERVAL_MS);
+
   useEffect(() => {
     if (isPaused) {
-      updateTimerText(timerRef.current, recording.getElapsedMs());
-      return undefined;
+      updateTimerText(timerRef.current, finalizedVoice ? finalizedVoice.duration * 1000 : recording.getElapsedMs());
     }
-
-    let isCancelled = false;
-    const tick = () => {
-      if (isCancelled) return;
-      updateTimerText(timerRef.current, recording.getElapsedMs(), true);
-      fastRaf(tick);
-    };
-    fastRaf(tick);
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [recording, isPaused]);
+  }, [recording, isPaused, finalizedVoice]);
 
   function renderControl() {
     return (
@@ -344,6 +347,7 @@ const VoiceRecordBar = ({
           round
           color="translucent"
           ariaLabel={oldLang('Chat.PlayOnceVoiceMessageTooltip')}
+          disabled={isTranscribing}
           onClick={onToggleViewOnce}
         >
           <Icon
@@ -356,21 +360,38 @@ const VoiceRecordBar = ({
           />
         </Button>
       )}
-      <Button
-        className={styles.sideButton}
-        round
-        color="translucent"
-        ariaLabel={lang(isPaused
-          ? (isVideo ? 'AriaComposerResumeVideo' : 'AriaComposerResumeVoice')
-          : (isVideo ? 'AriaComposerPauseVideo' : 'AriaComposerPauseVoice'))}
-        onClick={isPaused ? onResume : onPause}
-      >
-        <Icon name="pause-circle" className={buildClassName(styles.swapIcon, !isPaused && styles.swapIconActive)} />
-        <Icon
-          name={isVideo ? 'round-video' : 'microphone'}
-          className={buildClassName(styles.swapIcon, isPaused && styles.swapIconActive)}
-        />
-      </Button>
+      {!finalizedVoice && (
+        <Button
+          className={styles.sideButton}
+          round
+          color="translucent"
+          disabled={isTranscribing}
+          ariaLabel={lang(isPaused
+            ? (isVideo ? 'AriaComposerResumeVideo' : 'AriaComposerResumeVoice')
+            : (isVideo ? 'AriaComposerPauseVideo' : 'AriaComposerPauseVoice'))}
+          onClick={isPaused ? onResume : onPause}
+        >
+          <Icon name="pause-circle" className={buildClassName(styles.swapIcon, !isPaused && styles.swapIconActive)} />
+          <Icon
+            name={isVideo ? 'round-video' : 'microphone'}
+            className={buildClassName(styles.swapIcon, isPaused && styles.swapIconActive)}
+          />
+        </Button>
+      )}
+      {transcribeLabel && (
+        <Button
+          className={styles.sideButton}
+          round
+          color="translucent"
+          ariaLabel={isTranscribing ? `${transcribeLabel} — ${lang('Loading')}` : transcribeLabel}
+          disabled={isTranscribing}
+          noFastClick
+          onClick={onTranscribe}
+        >
+          {isTranscribing ? <Spinner className={styles.transcribeSpinner} color="gray" />
+            : <span className={styles.transcribeIcon} aria-hidden="true" />}
+        </Button>
+      )}
     </div>
   );
 };

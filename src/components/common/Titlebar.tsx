@@ -156,14 +156,12 @@ const Titlebar = ({
     <div
       className={styles.titlebar}
       role="banner"
+      aria-label={lang('RelayBrand')}
       data-relay-caption
     >
-      <div className={styles.dragRegion} data-tauri-drag-region>
-        <span className={styles.brand} data-tauri-drag-region>
-          <BrandMark size={20} className={styles.brandMark} isCompact />
-          <span className={styles.brandName} data-tauri-drag-region>{lang('RelayBrand')}</span>
-        </span>
-        <span className={styles.appTitle} data-tauri-drag-region>
+      <div className={styles.dragRegion} data-tauri-drag-region="deep">
+        <BrandMark size={20} className={styles.brandMark} isCompact />
+        <span className={styles.appTitle}>
           {activeApp === 'x'
             ? lang('RelayXTitle')
             : activeApp === 'instagram'

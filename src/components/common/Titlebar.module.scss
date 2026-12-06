@@ -16,9 +16,9 @@
   font-family: var(--font-family-body);
   color: var(--relay-shell-muted);
 
-  background: var(--relay-shell-background);
+  background: var(--relay-shell-surface);
 
-  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+  transition: background-color var(--dur-fast) var(--ease-standard);
 }
 
 .dragRegion {
@@ -32,29 +32,13 @@
 
   min-width: 0;
   height: 100%;
-  padding-inline: 1rem 0.5rem;
-}
-
-.brand {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 0.375rem;
-  align-items: center;
-
-  padding-inline-end: 0.75rem;
-  border-inline-end: 0.0625rem solid var(--relay-shell-border);
-
-  font-family: var(--font-family-display);
-  font-size: 0.6875rem;
-  font-weight: var(--font-weight-medium);
-  line-height: 1.4;
-  color: var(--relay-shell-text);
-  white-space: nowrap;
+  padding-inline: 1.125rem 0.5rem;
 }
 
 .brandMark {
   pointer-events: none;
   flex-shrink: 0;
+  color: var(--relay-shell-text);
 }
 
 .appTitle {
@@ -62,10 +46,10 @@
 
   min-width: 0;
 
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
   font-weight: var(--font-weight-medium);
   line-height: 1.4;
-  color: var(--relay-shell-muted);
+  color: var(--relay-shell-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -77,8 +61,6 @@
   min-width: 0;
   max-width: 18rem;
   margin-inline: 0.75rem;
-  padding-inline-start: 0.75rem;
-  border-inline-start: 0.0625rem solid var(--relay-shell-border-strong);
 
   font-size: 0.75rem;
   line-height: 1.4;
@@ -98,7 +80,6 @@
 
   height: 100%;
   margin-inline-start: auto;
-  border-inline-start: 0.0625rem solid var(--relay-shell-border);
 }
 
 .button,
@@ -148,7 +129,7 @@
 
 .close:hover:not(:disabled),
 .close:active {
-  color: var(--relay-shell-background);
+  color: var(--relay-shell-surface);
   background: var(--relay-shell-text);
 }
 
@@ -160,7 +141,6 @@
   gap: 0.25rem;
   min-width: max(24px, 2.75rem);
   padding-inline: 0.5rem;
-  border-inline-start: 0.0625rem solid var(--relay-shell-border);
 }
 
 .operationsOpen {
@@ -169,7 +149,7 @@
 }
 
 .operationCount {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -246,18 +226,9 @@
     padding-inline: 0.5rem 0.25rem;
   }
 
-  .brand {
-    padding-inline-end: 0.375rem;
-  }
-
-  .brandName {
-    display: none;
-  }
-
   .notice {
     max-width: 4rem;
     margin-inline: 0.25rem;
-    padding-inline-start: 0.25rem;
   }
 
   .moreActions {
@@ -280,7 +251,6 @@
 
   .notice {
     margin-inline: 0.125rem;
-    padding-inline-start: 0.125rem;
   }
 
   .button {
@@ -298,7 +268,8 @@
   }
 
   .operationCount {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
   }
 }
 

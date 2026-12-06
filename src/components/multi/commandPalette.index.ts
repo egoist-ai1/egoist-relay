@@ -2,6 +2,8 @@
 // ничего не пишется на диск, тексты сообщений не индексируются.
 
 import type { SettingsScreens } from '../../types';
+import type { TelegramBotPaletteAction } from './telegramBotPalette';
+import type { TelegramPaletteAction } from './telegramPaletteActions';
 
 export type PaletteGroup = 'actions' | 'telegram' | 'saved';
 
@@ -108,6 +110,8 @@ export type PalettePayload =
   | { type: 'relaySettings' }
   | { type: 'noticeHistory' }
   | { type: 'telegramSettings'; screen?: SettingsScreens.General | SettingsScreens.Performance }
+  | { type: 'telegramAction'; action: TelegramPaletteAction }
+  | { type: 'telegramBotAction'; action: TelegramBotPaletteAction }
   | { type: 'chat'; id: string }
   | { type: 'libraryFile'; id: string }
   | { type: 'libraryLink'; url: string; service: 'telegram' | 'x' | 'instagram' }

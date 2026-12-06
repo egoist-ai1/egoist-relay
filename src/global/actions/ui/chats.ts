@@ -8,14 +8,18 @@ import { addActionHandler, execAfterActions, getGlobal, setGlobal } from '../../
 import {
   closeMiddleSearch,
   exitMessageSelectMode,
+  replaceSettings,
+  resetFailedChatTranslations,
   updateChatTranslationTone,
   updateCurrentMessageList,
   updateMessageTranslationTone,
-  updateRequestedChatTranslation,
 } from '../../reducers';
 import { updateTabState } from '../../reducers/tabs';
 import { replaceTabThreadParam } from '../../reducers/threads';
-import { selectChat, selectCurrentMessageList, selectTabState } from '../../selectors';
+import {
+  selectCanTranslateChat, selectChat, selectChatTranslationLanguagePreference, selectCurrentMessageList,
+  selectPeerFullInfo, selectTabState,
+} from '../../selectors';
 
 addActionHandler('openDeleteMemberModal', (global, actions, payload): ActionReturnType => {
   const { chatId, peerId, tabId = getCurrentTabId() } = payload;
@@ -258,11 +262,24 @@ addActionHandler('closeChatlistModal', (global, actions, payload): ActionReturnT
 });
 
 addActionHandler('requestChatTranslation', (global, actions, payload): ActionReturnType => {
-  const { chatId, toLanguageCode, tabId = getCurrentTabId() } = payload;
-  const tabState = selectTabState(global, tabId);
-  const existingTone = tabState.requestedTranslations.byChatId[chatId]?.tone;
-  const tone = existingTone || global.settings.byKey.translationTone;
-  return updateRequestedChatTranslation(global, chatId, toLanguageCode, tone, tabId);
+  const { chatId, toLanguageCode } = payload;
+  if (!selectCanTranslateChat(global, chatId)) return undefined;
+
+  if (toLanguageCode && selectPeerFullInfo(global, chatId)?.isTranslationDisabled) {
+    actions.togglePeerTranslations({ chatId, isEnabled: true });
+  }
+  if (toLanguageCode) {
+    global = resetFailedChatTranslations(global, chatId, toLanguageCode);
+  }
+  return replaceSettings(global, {
+    chatTranslationById: {
+      ...global.settings.byKey.chatTranslationById,
+      [chatId]: {
+        language: toLanguageCode || selectChatTranslationLanguagePreference(global, chatId),
+        isEnabled: Boolean(toLanguageCode),
+      },
+    },
+  });
 });
 
 addActionHandler('setChatTranslationTone', (global, actions, payload): ActionReturnType => {

@@ -65,6 +65,10 @@
     border-bottom: 0.5rem solid transparent; // `margin` does not help, and `padding` affects forum indicator height
   }
 
+  &.forum::before {
+    display: none;
+  }
+
   &.selected-forum {
     &::before {
       transform: translateX(0) scaleY(1) !important;
@@ -481,6 +485,79 @@
   @media (max-width: 600px) {
     .ListItem-button {
       border-radius: 0 !important;
+    }
+  }
+}
+
+:is(.theme-variant-lagom-dark, .theme-variant-lagom-light) body.is-windows #LeftColumn-main .chat-list .Chat {
+  --background-color: var(--color-background-secondary);
+  --color-chat-hover: var(--color-background-secondary-accent);
+
+  .info-row .fullName {
+    font-size: 0.9375rem;
+  }
+
+  .info .last-message,
+  .info .typing-status {
+    font-size: 0.8125rem;
+  }
+
+  .LastMessageMeta {
+    font-variant-numeric: tabular-nums;
+  }
+
+  &.selected .ListItem-button {
+    --color-text-secondary: var(--color-message-meta-own);
+    --color-text-meta: var(--color-message-meta-own);
+  }
+
+  &.forum::before {
+    display: none;
+  }
+
+  &.selected-forum {
+    &::before {
+      display: none;
+    }
+
+    .ListItem-button {
+      --background-color: var(--color-chat-active);
+      --color-text-meta: var(--color-message-meta-own);
+      --color-text-secondary: var(--color-message-meta-own);
+    }
+  }
+
+  @media (width > 600px) {
+    .ListItem-button {
+      border-radius: var(--radius-md);
+    }
+
+    // Поля внутри шага виртуального списка. Строки с тегами и историями сохраняют свои размеры.
+    &:not(.standalone, .chat-item-with-tags, .forum, .community) {
+      .ListItem-button {
+        min-height: 4rem;
+      }
+
+      .Avatar.size-large:not(.with-story-circle) {
+        --_size: 2.5rem !important;
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    &:not(.standalone):last-of-type {
+      border-bottom: 0;
+    }
+
+    &.selected .ListItem-button,
+    &.selected-forum .ListItem-button {
+      outline: 0.0625rem solid Highlight;
+      outline-offset: -0.0625rem;
+
+      &:focus-visible {
+        outline-width: 0.1875rem;
+        outline-offset: -0.1875rem;
+      }
     }
   }
 }

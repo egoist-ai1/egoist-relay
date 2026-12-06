@@ -16,7 +16,6 @@ import useOldLang from '../../hooks/useOldLang';
 import Icon from '../common/icons/Icon';
 import Button from './Button';
 import Loading from './Loading';
-import Transition from './Transition';
 
 import './SearchInput.scss';
 
@@ -160,21 +159,17 @@ const SearchInput: FC<OwnProps> = ({
       onClick={onClick}
       dir={lang.isRtl ? 'rtl' : undefined}
     >
-      <Transition
-        name="fade"
-        shouldCleanup
-        activeKey={Number(!isLoading && !withBackIcon)}
-        className="icon-container-left"
-        slideClassName="icon-container-slide"
-      >
-        {isLoading && !withBackIcon ? (
-          <Loading color={spinnerColor} backgroundColor={spinnerBackgroundColor} onClick={onSpinnerClick} />
-        ) : withBackIcon ? (
-          <Icon name="arrow-left" className="back-icon" onClick={onReset} />
-        ) : (
-          <Icon name="search" className="search-icon" />
-        )}
-      </Transition>
+      <div className="icon-container-left">
+        <div className="icon-container-slide">
+          {isLoading && !withBackIcon ? (
+            <Loading color={spinnerColor} backgroundColor={spinnerBackgroundColor} onClick={onSpinnerClick} />
+          ) : withBackIcon ? (
+            <Icon name="arrow-left" className="back-icon" onClick={onReset} />
+          ) : (
+            <Icon name="search" className="search-icon" />
+          )}
+        </div>
+      </div>
       <div>{children}</div>
       <input
         ref={inputRef}
@@ -215,27 +210,23 @@ const SearchInput: FC<OwnProps> = ({
           ariaLabel={lang('AriaSearchNewerResult')}
         />
       )}
-      <Transition
-        name="fade"
-        shouldCleanup
-        activeKey={Number(isLoading)}
-        className="icon-container-right"
-        slideClassName="icon-container-slide"
-      >
-        {withBackIcon && isLoading ? (
-          <Loading color={spinnerColor} backgroundColor={spinnerBackgroundColor} onClick={onSpinnerClick} />
-        ) : (
-          (value || canClose) && onReset && (
-            <Button
-              round
-              size="tiny"
-              color="translucent"
-              iconName="close"
-              onClick={onReset}
-            />
-          )
-        )}
-      </Transition>
+      <div className="icon-container-right">
+        <div className="icon-container-slide">
+          {withBackIcon && isLoading ? (
+            <Loading color={spinnerColor} backgroundColor={spinnerBackgroundColor} onClick={onSpinnerClick} />
+          ) : (
+            (value || canClose) && onReset && (
+              <Button
+                round
+                size="tiny"
+                color="translucent"
+                iconName="close"
+                onClick={onReset}
+              />
+            )
+          )}
+        </div>
+      </div>
     </div>
   );
 };

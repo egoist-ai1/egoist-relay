@@ -28,6 +28,10 @@ import { IS_MULTIACCOUNT_SUPPORTED, IS_TAURI } from '../../../util/browser/globa
 import { getPromptInstall } from '../../../util/installPrompt';
 import { switchPermanentWebVersion } from '../../../util/permanentWebVersion';
 import { getSystemTheme } from '../../../util/systemTheme';
+import { getBotManagementStrings } from '../../main/bots/botManagementStrings';
+import { CHANNEL_FEED_ENTRY_ID } from '../../main/feed/channelFeedNavigation';
+import { getChannelFeedStrings } from '../../main/feed/channelFeedStrings';
+import { runTelegramBotPaletteAction } from '../../multi/telegramBotPalette';
 
 import { useFolderManagerForUnreadCounters } from '../../../hooks/useFolderManager';
 import useLang from '../../../hooks/useLang';
@@ -42,6 +46,7 @@ import Toggle from '../../ui/Toggle';
 import AccountMenuItems from './AccountMenuItems';
 
 type OwnProps = {
+  onOpenNews?: NoneToVoidFunction;
   onSelectSettings: NoneToVoidFunction;
   onSelectContacts: NoneToVoidFunction;
   onSelectArchived: NoneToVoidFunction;
@@ -61,6 +66,7 @@ type StateProps = {
 
 const LeftSideMenuItems = ({
   currentUserId,
+  onOpenNews,
   archiveSettings,
   animationLevel,
   theme,
@@ -166,6 +172,11 @@ const LeftSideMenuItems = ({
       >
         {lang('MenuSavedMessages')}
       </MenuItem>
+      {onOpenNews && (
+        <MenuItem icon="article" onClick={onOpenNews}>
+          <span id={CHANNEL_FEED_ENTRY_ID}>{getChannelFeedStrings(lang.code).feed}</span>
+        </MenuItem>
+      )}
       {archiveSettings.isHidden && (
         <MenuItem
           icon="archive"
@@ -193,6 +204,11 @@ const LeftSideMenuItems = ({
           onMenuClosed={onBotMenuClosed}
         />
       ))}
+      {IS_TAURI && currentUserId && (
+        <MenuItem icon="bots" onClick={() => runTelegramBotPaletteAction('manage')}>
+          {getBotManagementStrings(lang.code).title}
+        </MenuItem>
+      )}
       <MenuItem
         icon="settings"
         onClick={onSelectSettings}

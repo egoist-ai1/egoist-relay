@@ -29,13 +29,14 @@ export default defineConfig(
     'scratch/',
     'release/',
     'docs/**',
+    'reports/**',
     'releaseengine-source/',
     'scripts/*.bundle.cjs',
   ]),
   {
     name: 'teact-config',
     files: ['**/*.{js,mjs,cjs,jsx,mjsx,ts,tsx,mtsx}'],
-    ignores: ['scripts/**', 'installer/**', 'tauri/src/lagom_notification_surface.js'],
+    ignores: ['scripts/**', 'installer/**', 'tauri/src/**/*.js'],
     extends: [
       eslint.configs.recommended,
       tseslint.configs.recommendedTypeChecked,
@@ -240,7 +241,7 @@ export default defineConfig(
   },
   {
     name: 'standalone-scripts',
-    files: ['scripts/**/*.{js,mjs,cjs}', 'tauri/src/lagom_notification_surface.js'],
+    files: ['scripts/**/*.{js,mjs,cjs}', 'tauri/src/lagom_*.js'],
     extends: [eslint.configs.recommended],
     languageOptions: {
       globals: {
@@ -261,6 +262,7 @@ export default defineConfig(
         document: 'readonly',
         fetch: 'readonly',
         getComputedStyle: 'readonly',
+        location: 'readonly',
         navigator: 'readonly',
         performance: 'readonly',
         process: 'readonly',

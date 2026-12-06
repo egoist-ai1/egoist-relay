@@ -56,7 +56,6 @@ export { default as ChatLanguageModal } from '../components/middle/ChatLanguageM
 export { default as CollectibleInfoModal } from '../components/modals/collectible/CollectibleInfoModal';
 export { default as QrCodeModal } from '../components/modals/qrCode/QrCodeModal';
 
-export { default as LeftSearch } from '../components/left/search/LeftSearch';
 export { default as Settings } from '../components/left/settings/Settings';
 export { default as ContactList } from '../components/left/main/ContactList';
 export { default as NewChat } from '../components/left/newChat/NewChat';

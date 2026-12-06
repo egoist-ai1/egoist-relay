@@ -1,14 +1,13 @@
 import type { FC } from '../../lib/teact/teact';
 import {
-  memo, useCallback, useMemo, useRef, useState,
+  memo, useMemo, useRef, useState,
 } from '../../lib/teact/teact';
 import { getActions, withGlobal } from '../../global';
 
-import type { IAnchorPosition, MessageListType, ThreadId, TranslationTone } from '../../types';
+import type { IAnchorPosition, MessageListType, ThreadId } from '../../types';
 import { MAIN_THREAD_ID } from '../../api/types';
 import { ManagementScreens } from '../../types';
 
-import { COCOON_EMOJI_ID } from '../../config';
 import { requestMeasure, requestNextMutation } from '../../lib/fasterdom/fasterdom';
 import {
   getHasAdminRight,
@@ -19,7 +18,6 @@ import {
 import {
   selectBot,
   selectCanAnimateInterface,
-  selectCanTranslateChat,
   selectChat,
   selectChatFullInfo,
   selectChatHistoryTtl,
@@ -28,11 +26,6 @@ import {
   selectIsCurrentUserFrozen,
   selectIsInSelectMode,
   selectIsRightColumnShown,
-  selectLanguageCode,
-  selectRequestedChatTranslationLanguage,
-  selectRequestedChatTranslationTone,
-  selectTranslationLanguage,
-  selectUserFullInfo,
 } from '../../global/selectors';
 import { ARE_CALLS_SUPPORTED, IS_APP } from '../../util/browser/windowEnvironment';
 import { formatCountdown } from '../../util/dates/oldDateFormat';
@@ -44,14 +37,7 @@ import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
 import useOldLang from '../../hooks/useOldLang';
 
-import CustomEmoji from '../common/CustomEmoji';
-import Icon from '../common/icons/Icon';
 import Button from '../ui/Button';
-import DropdownMenu from '../ui/DropdownMenu';
-import Link from '../ui/Link';
-import MenuItem from '../ui/MenuItem';
-import MenuSeparator from '../ui/MenuSeparator';
-import NestedMenuItem from '../ui/NestedMenuItem';
 import HeaderMenuContainer from './HeaderMenuContainer.async';
 
 interface OwnProps {
@@ -82,14 +68,7 @@ interface StateProps {
   pendingJoinRequests?: number;
   historyTtl?: number;
   noAnimation?: boolean;
-  canTranslate?: boolean;
-  isTranslating?: boolean;
-  translationLanguage: string;
-  language: string;
-  detectedChatLanguage?: string;
-  doNotTranslate: string[];
   isAccountFrozen?: boolean;
-  currentTone?: TranslationTone;
 }
 
 const HeaderActions: FC<OwnProps & StateProps> = ({
@@ -115,14 +94,7 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
   isRightColumnShown,
   isForForum,
   noAnimation,
-  canTranslate,
-  isTranslating,
-  translationLanguage,
-  language,
-  detectedChatLanguage,
-  doNotTranslate,
   isAccountFrozen,
-  currentTone,
   onTopicSearch,
 }) => {
   const {
@@ -131,14 +103,8 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
     requestNextManagementScreen,
     showNotification,
     openChat,
-    requestChatTranslation,
-    setChatTranslationTone,
-    togglePeerTranslations,
-    openChatLanguageModal,
-    setSettingOption,
     setViewForumAsMessages,
     openFrozenAccountModal,
-    openCocoonModal,
   } = getActions();
   const menuButtonRef = useRef<HTMLButtonElement>();
   const oldLang = useOldLang();
@@ -150,15 +116,20 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
     : undefined;
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [shouldFocusMenu, setShouldFocusMenu] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<IAnchorPosition | undefined>(undefined);
 
-  const handleHeaderMenuOpen = useLastCallback(() => {
+  const handleHeaderMenuOpen = useLastCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     setIsMenuOpen(true);
+    setShouldFocusMenu(e.detail === 0);
     const rect = menuButtonRef.current!.getBoundingClientRect();
     setMenuAnchor({ x: rect.right, y: rect.bottom });
   });
 
   const handleHeaderMenuClose = useLastCallback(() => {
+    if (shouldFocusMenu && document.activeElement?.closest('.HeaderMenuContainer') && menuButtonRef.current) {
+      focusNoScroll(menuButtonRef.current);
+    }
     setIsMenuOpen(false);
   });
 
@@ -170,15 +141,6 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
     if (!autoDeleteInfoText) return;
 
     showNotification({ message: autoDeleteInfoText });
-  });
-
-  const handleTranslateClick = useLastCallback(() => {
-    if (isTranslating) {
-      requestChatTranslation({ chatId, toLanguageCode: undefined });
-      return;
-    }
-
-    requestChatTranslation({ chatId, toLanguageCode: translationLanguage });
   });
 
   const handleJoinRequestsClick = useLastCallback(() => {
@@ -225,146 +187,12 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
     handleSearchClick();
   });
 
-  const getTextWithLanguage = useCallback((langKey: string, langCode: string) => {
-    const simplified = langCode.split('-')[0];
-    const translationKey = `TranslateLanguage${simplified.toUpperCase()}`;
-    const name = oldLang(translationKey);
-    if (name !== translationKey) {
-      return oldLang(langKey, name);
-    }
-
-    const translatedNames = new Intl.DisplayNames([language], { type: 'language' });
-    const translatedName = translatedNames.of(langCode)!;
-    return oldLang(`${langKey}Other`, translatedName);
-  }, [language, oldLang]);
-
-  const buttonText = useMemo(() => {
-    if (isTranslating) return oldLang('ShowOriginalButton');
-
-    return getTextWithLanguage('TranslateToButton', translationLanguage);
-  }, [translationLanguage, getTextWithLanguage, isTranslating, oldLang]);
-
-  const doNotTranslateText = useMemo(() => {
-    if (!detectedChatLanguage) return undefined;
-
-    return getTextWithLanguage('DoNotTranslateLanguage', detectedChatLanguage);
-  }, [getTextWithLanguage, detectedChatLanguage]);
-
-  const handleHide = useLastCallback(() => {
-    togglePeerTranslations({ chatId, isEnabled: false });
-    requestChatTranslation({ chatId, toLanguageCode: undefined });
-  });
-
-  const handleChangeLanguage = useLastCallback(() => {
-    openChatLanguageModal({ chatId });
-  });
-
-  const handleCocoonClick = useLastCallback(() => {
-    openCocoonModal();
-  });
-
-  const handleDoNotTranslate = useLastCallback(() => {
-    if (!detectedChatLanguage) return;
-
-    setSettingOption({
-      doNotTranslate: [...doNotTranslate, detectedChatLanguage],
-    });
-    requestChatTranslation({ chatId, toLanguageCode: undefined });
-
-    showNotification({ message: getTextWithLanguage('AddedToDoNotTranslate', detectedChatLanguage) });
-  });
-
-  const handleSetTone = useLastCallback((tone: TranslationTone) => {
-    setChatTranslationTone({ chatId, tone });
-    setSettingOption({ translationTone: tone });
-  });
-
   useHotkeys(useMemo(() => ({
     'Mod+F': handleHotkeySearchClick,
   }), []));
 
-  const MoreMenuButton: FC<{ onTrigger: () => void; isOpen?: boolean }> = useMemo(() => {
-    return ({ onTrigger, isOpen }) => (
-      <Button
-        round
-        ripple={isRightColumnShown}
-        color="translucent"
-        size="smaller"
-        className={isOpen ? 'active' : ''}
-        onClick={onTrigger}
-        ariaLabel={oldLang('TranslateMessage')}
-        iconName="language"
-      />
-    );
-  }, [isRightColumnShown, oldLang]);
-
   return (
     <div className="HeaderActions">
-      {!isForForum && canTranslate && (
-        <DropdownMenu
-          className="stickers-more-menu with-menu-transitions"
-          trigger={MoreMenuButton}
-          positionX="right"
-        >
-          <MenuItem icon="language" onClick={handleTranslateClick}>
-            {buttonText}
-          </MenuItem>
-          <MenuItem icon="replace" onClick={handleChangeLanguage}>
-            {oldLang('Chat.Translate.Menu.To')}
-          </MenuItem>
-          <NestedMenuItem
-            icon="tone"
-            submenuClassName="translation-tone-menu"
-            submenu={(
-              <>
-                <MenuItem
-                  icon={currentTone === 'neutral' ? 'message-succeeded' : undefined}
-                  customIcon={currentTone !== 'neutral' ? <Icon name="placeholder" /> : undefined}
-                  onClick={() => handleSetTone('neutral')}
-                >
-                  {lang('TranslationToneNeutral')}
-                </MenuItem>
-                <MenuItem
-                  icon={currentTone === 'formal' ? 'message-succeeded' : undefined}
-                  customIcon={currentTone !== 'formal' ? <Icon name="placeholder" /> : undefined}
-                  onClick={() => handleSetTone('formal')}
-                >
-                  {lang('TranslationToneFormal')}
-                </MenuItem>
-                <MenuItem
-                  icon={currentTone === 'casual' ? 'message-succeeded' : undefined}
-                  customIcon={currentTone !== 'casual' ? <Icon name="placeholder" /> : undefined}
-                  onClick={() => handleSetTone('casual')}
-                >
-                  {lang('TranslationToneCasual')}
-                </MenuItem>
-              </>
-            )}
-          >
-            {lang('TranslationTone')}
-          </NestedMenuItem>
-          <MenuSeparator />
-          {detectedChatLanguage
-            && <MenuItem icon="hand-stop" onClick={handleDoNotTranslate}>{doNotTranslateText}</MenuItem>}
-          <MenuItem icon="close-circle" onClick={handleHide}>{oldLang('Hide')}</MenuItem>
-          <MenuSeparator />
-          <MenuItem withWrap onClick={handleCocoonClick}>
-            {lang('TranslateMenuCocoon', {
-              link: (
-                <Link isPrimary onClick={(e) => e.preventDefault()}>
-                  {lang('TranslateMenuCocoonLinkText')}
-                </Link>
-              ),
-            }, {
-              withNodes: true,
-              withMarkdown: true,
-              specialReplacement: {
-                '🥚': <CustomEmoji documentId={COCOON_EMOJI_ID} />,
-              },
-            })}
-          </MenuItem>
-        </DropdownMenu>
-      )}
       {autoDeleteInfoText && (
         <Button
           round
@@ -432,6 +260,7 @@ const HeaderActions: FC<OwnProps & StateProps> = ({
           chatId={chatId}
           threadId={threadId}
           isOpen={isMenuOpen}
+          shouldFocusMenu={shouldFocusMenu}
           anchor={menuAnchor}
           isChannel={isChannel}
           canSubscribe={isForForum ? canSubscribe : undefined}
@@ -466,26 +295,16 @@ export default memo(withGlobal<OwnProps>(
     const chat = selectChat(global, chatId);
     const isChannel = Boolean(chat && isChatChannel(chat));
     const isSuperGroup = Boolean(chat && isChatSuperGroup(chat));
-    const language = selectLanguageCode(global);
-    const translationLanguage = selectTranslationLanguage(global);
-    const isPrivate = isUserId(chatId);
-    const { doNotTranslate, translationTone } = global.settings.byKey;
 
     const isRestricted = selectIsChatRestricted(global, chatId);
     if (!chat || isRestricted || selectIsInSelectMode(global)) {
       return {
         noMenu: true,
-        language,
-        translationLanguage,
-        doNotTranslate,
-        currentTone: translationTone,
       } as Complete<StateProps>;
     }
 
     const bot = selectBot(global, chatId);
-    const chatFullInfo = !isPrivate ? selectChatFullInfo(global, chatId) : undefined;
-    const userFullInfo = isPrivate ? selectUserFullInfo(global, chatId) : undefined;
-    const fullInfo = chatFullInfo || userFullInfo;
+    const chatFullInfo = !isUserId(chatId) ? selectChatFullInfo(global, chatId) : undefined;
     const isChatWithSelf = selectIsChatWithSelf(global, chatId);
     const isMainThread = messageListType === 'thread' && threadId === MAIN_THREAD_ID;
     const isDiscussionThread = messageListType === 'thread' && threadId !== MAIN_THREAD_ID;
@@ -512,10 +331,7 @@ export default memo(withGlobal<OwnProps>(
     const pendingJoinRequests = isMainThread ? chatFullInfo?.requestsPending : undefined;
     const noAnimation = !selectCanAnimateInterface(global);
 
-    const isTranslating = Boolean(selectRequestedChatTranslationLanguage(global, chatId));
-    const canTranslate = selectCanTranslateChat(global, chatId) && !fullInfo?.isTranslationDisabled;
     const isAccountFrozen = selectIsCurrentUserFrozen(global);
-    const currentTone = selectRequestedChatTranslationTone(global, chatId);
 
     const channelMonoforumId = isChatChannel(chat) ? chat.linkedMonoforumId : undefined;
 
@@ -537,15 +353,8 @@ export default memo(withGlobal<OwnProps>(
       pendingJoinRequests,
       historyTtl: isMainThread && !isSavedDialog ? selectChatHistoryTtl(global, chatId) : undefined,
       noAnimation,
-      canTranslate,
-      isTranslating,
-      translationLanguage,
-      language,
-      doNotTranslate,
-      detectedChatLanguage: chat.detectedLanguage,
       isAccountFrozen,
       channelMonoforumId,
-      currentTone,
     };
   },
 )(HeaderActions));

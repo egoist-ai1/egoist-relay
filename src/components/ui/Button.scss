@@ -62,17 +62,26 @@
     outline: none;
 
     transition:
-      background-color 140ms ease,
-      color 140ms ease,
-      opacity 140ms ease;
+      background-color var(--dur-fast, 160ms) var(--ease-standard, ease),
+      color var(--dur-fast, 160ms) var(--ease-standard, ease),
+      opacity var(--dur-fast, 160ms) var(--ease-standard, ease),
+      transform var(--dur-instant, 90ms) var(--ease-spring, ease);
 
     white-space-collapse: preserve;
+
+    &:active:not(.disabled):not(:disabled):not(.text) {
+      transform: scale(0.985);
+    }
 
     // @optimization
     &:active,
     &.clicked,
     body.no-page-transitions & {
       transition: none !important;
+    }
+
+    body.no-page-transitions &:active {
+      transform: none !important;
     }
 
     &:focus-visible {

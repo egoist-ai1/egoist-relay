@@ -10,6 +10,7 @@ export const LOOKUPS = Object.freeze({
   similar_channels: { cls: 'resolve', fields: ['channel', 'limit'], defaultLimit: 20, maxLimit: 100 },
   topics: { cls: 'history', fields: ['channel', 'query', 'limit', 'cursor'], defaultLimit: 50, maxLimit: 100 },
   comments: { cls: 'history', fields: ['url', 'limit', 'cursor'], defaultLimit: 50, maxLimit: 100 },
+  transcribe_audio: { cls: 'resolve', fields: ['url'], defaultLimit: 1, maxLimit: 1 },
 });
 const INVITE_HASH = /^[A-Za-z0-9_-]{5,128}$/;
 const TEXT_CHARS = 600;
@@ -44,10 +45,11 @@ export function parseLookup(params, { allowPrivate = false } = {}) {
     request.channel = inviteLink(params.invite);
     return request;
   }
-  const given = params.kind === 'comments' ? params.url : params.channel;
-  if (typeof given !== 'string' || !given.trim()) fail('INVALID_INPUT', params.kind === 'comments' ? 'url of the post is required.' : 'channel is required.');
+  const isPostLookup = params.kind === 'comments' || params.kind === 'transcribe_audio';
+  const given = isPostLookup ? params.url : params.channel;
+  if (typeof given !== 'string' || !given.trim()) fail('INVALID_INPUT', isPostLookup ? 'url of the post is required.' : 'channel is required.');
   const source = canonicalSource('telegram', given);
-  if (params.kind === 'comments') {
+  if (isPostLookup) {
     if (source.kind !== 'post') fail('INVALID_INPUT', 'url must point to one channel post, for example https://t.me/name/123.');
     const url = new URL(source.ref);
     request.url = url.origin + url.pathname;
@@ -98,6 +100,16 @@ export function projectLookupRecord(kind, record) {
     const id = typeof record.id === 'string' ? record.id.slice(0, 200) : Number.isSafeInteger(record.id) ? String(record.id) : '';
     if (!id) return undefined;
     return { id, ...(typeof record.sourceUrl === 'string' && TG_URL.test(record.sourceUrl) ? { url: record.sourceUrl } : {}), ...pick(fields, ['title', 'username', 'participantsCount', 'broadcast', 'megagroup', 'verified', 'scam', 'fake']) };
+  }
+  if (kind === 'transcribe_audio') {
+    if (record.type !== 'telegram.transcription') return undefined;
+    const text = typeof record.text === 'string' ? record.text.slice(0, 8000) : '';
+    return {
+      ...pick(record, ['peerId', 'messageId', 'transcriptionId', 'trialRemainsNum']),
+      ...(typeof record.sourceUrl === 'string' && TG_URL.test(record.sourceUrl) ? { url: record.sourceUrl } : {}),
+      text,
+      ...(typeof record.text === 'string' && record.text.length > 8000 ? { textTruncated: true } : {}),
+    };
   }
   // comments: те же поля, что у записей постов, без сырого объекта
   const normalized = normalizeRecord('telegram', record);

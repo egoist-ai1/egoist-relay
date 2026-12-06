@@ -5,7 +5,9 @@ const POSITIVE_PEER = /^\d{1,20}$/;
 
 export function isPrivateTelegramRecord(record) {
   if (!record || typeof record !== 'object') return false;
-  if (record.type === 'telegram.message') return POSITIVE_PEER.test(String(record.peerId ?? ''));
+  if (record.type === 'telegram.message' || record.type === 'telegram.transcription') {
+    return POSITIVE_PEER.test(String(record.peerId ?? ''));
+  }
   if (record.type === 'telegram.chat') return POSITIVE_PEER.test(String(record.id ?? ''));
   return false;
 }

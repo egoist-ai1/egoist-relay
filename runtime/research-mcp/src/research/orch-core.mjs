@@ -26,6 +26,7 @@ const CODES = {
   BUSY: ['The service is busy. Retry shortly.', true],
   STATE_LIMIT: ['A bounded state limit was reached. Finish or cancel earlier jobs.', false],
   ACCOUNT_RESTRICTED: ["The platform restricted the Relay account. Wait for the owner to decide in Relay; do not retry.", false],
+  PREMIUM_REQUIRED: ['Telegram Premium is required to set a custom emoji status.', false],
   INDEX_UNAVAILABLE: ["The text index failed to rebuild; export with query is unavailable until the service restarts. Do not retry. Export without query, or use social_records, which answers with corpus.incomplete=true.", false],
   INDEX_REBUILDING: ['The text index is being rebuilt after an update. Retry in a minute, or query without text search (records and stats still answer with corpus.incomplete=true).', true],
 };

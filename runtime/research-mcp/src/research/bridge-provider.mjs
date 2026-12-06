@@ -6,7 +6,6 @@ import { assertPrivatePeerAllowed } from './private-peer.mjs';
 import { NO_ADVERT, parseBridgeAdvert } from './bridge-features.mjs';
 import { discardParts, discardSpool, findResumeOffset, findSpoolResume, mediaKeyFor, openResumablePart, promoteSpoolFile } from './media-resume.mjs';
 import { assertSafeDirectory, assertSafeFile, isJobId, ResearchBrokerError } from './job-store.mjs';
-import { getTranscriptionCapabilities, transcribeDownloadedMedia } from './transcribe-media.mjs';
 const OPERATIONS = {
   telegram: ['discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download'],
   x: ['discover', 'profile', 'read', 'search', 'channel_history', 'chat_export', 'download', 'article', 'read_thread'],
@@ -21,20 +20,12 @@ const fail = (code, reason = '') => Object.assign(new ResearchBrokerError(code, 
 const stableId = value => createHash('sha256').update(String(value)).digest('hex').slice(0, 16);
 const jsonObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const safeCode = code => ({ INACCESSIBLE: 'ACCESS_DENIED', PAID_SEARCH_UNSUPPORTED: 'UNSUPPORTED', MEDIA_UNSUPPORTED: 'UNSUPPORTED' })[code] ?? code;
-let transcriptionProbe;
-let transcriptionProbeAt = 0;
-function transcriptionCapabilities() {
-  if (!transcriptionProbe || Date.now() - transcriptionProbeAt > 30000) {
-    transcriptionProbeAt = Date.now(); transcriptionProbe = getTranscriptionCapabilities();
-  }
-  return transcriptionProbe;
-}
 
 // Брокер опрашивает готовность при приёме и сразу же при старте задания. Готовое состояние
 // переиспользуется на короткое время, поэтому на задание уходит один запрос к мосту; любое
 // другое состояние, запуск и окончание запуска сбрасывают кэш.
 export const READY_STATUS_TTL_MS = 2000;
-export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { diskFree = async directory => { const stat = await fs.statfs(directory); return stat.bavail * stat.bsize; }, transcribeMedia = transcribeDownloadedMedia, readyTtlMs = READY_STATUS_TTL_MS, now = Date.now, allowPrivateDialogs = () => false } = {}) {
+export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { diskFree = async directory => { const stat = await fs.statfs(directory); return stat.bavail * stat.bsize; }, readyTtlMs = READY_STATUS_TTL_MS, now = Date.now, allowPrivateDialogs = () => false } = {}) {
   if (!OPERATIONS[provider] || !bridge) throw fail('INVALID_PROVIDER');
   let readyStatus;
   // Возможности Relay (этап 2) берутся из последнего готового статуса; без объявления путь байтов остаётся прежним (base64 в JSON).
@@ -49,7 +40,6 @@ export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { dis
         const selected = value.providers.find(item => item.provider === provider);
         if (!selected || !['ready', 'auth_required', 'challenge_required', 'rate_limited', 'unavailable', 'unsupported', 'initializing'].includes(selected.state)) return { state: 'unavailable', operations: [], reason: 'invalid_bridge_status' };
         const operations = Array.isArray(selected.operations) ? selected.operations.filter(operation => OPERATIONS[provider].includes(operation)) : [];
-        if (selected.state === 'ready' && operations.includes('download') && (await transcriptionCapabilities()).available) operations.push('transcribe');
         if (selected.state === 'ready') advert = parseBridgeAdvert(selected, provider);
         const accepted = { state: selected.state === 'initializing' ? 'unavailable' : selected.state, operations,
           reason: /^[a-z_]{1,96}$/i.test(selected.reason ?? '') ? selected.reason.toLowerCase() : selected.state === 'initializing' ? 'app_initializing' : undefined,
@@ -62,9 +52,8 @@ export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { dis
       }
     },
     async run({ operation, input, accountScope, publicOnly = false, jobId, outputDirectory, signal, onCheckpoint = async () => {} }) {
-      if (!(OPERATIONS[provider].includes(operation) || operation === 'transcribe') || !isJobId(jobId)) throw fail('UNSUPPORTED');
+      if (!OPERATIONS[provider].includes(operation) || !isJobId(jobId)) throw fail('UNSUPPORTED');
       readyStatus = undefined;
-      const jobStartedAt = Date.now();
       const { stat: originalDirectory } = await assertSafeDirectory(outputDirectory);
       async function verifyDirectory() {
         const { stat: current } = await assertSafeDirectory(outputDirectory);
@@ -88,7 +77,6 @@ export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { dis
       let partial = false;
       let settled = false;
       let scope;
-      let transcription;
       const records = [];
       const ids = new Set();
       const media = new Map();
@@ -295,13 +283,10 @@ export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { dis
       }
       let final;
       try {
-        const collectionInput = { ...input };
-        delete collectionInput.language;
-        if (operation === 'transcribe') collectionInput.includeMedia = true;
         for (let attempt = 0; ; attempt++) {
           const mediaInput = await prepareMedia(attempt > 0);
           try {
-            final = await bridge.call('run', { provider, operation: operation === 'transcribe' ? 'download' : operation, input: { ...collectionInput, ...mediaInput }, jobId, expectedAccount: accountScope }, { signal, onEvent });
+            final = await bridge.call('run', { provider, operation, input: { ...input, ...mediaInput }, jobId, expectedAccount: accountScope }, { signal, onEvent });
             break;
           } catch (error) {
             // Файл на стороне Relay или .part не совпал с прежним: сохранённое удаляется, скачивание идёт с нуля один раз.
@@ -313,24 +298,12 @@ export function createRelayBridgeProvider({ provider, bridge, stateRoot }, { dis
         if (textParts.size || media.size) throw fail('INVALID_RESULT');
         if (!sourceHandle) await writeNew('records.jsonl', Buffer.alloc(0));
         await sourceHandle?.sync();
-        if (operation === 'transcribe') {
-          const selected = manifest.filter(item => /^(audio|video)\//.test(item.mimeType));
-          if (!selected.length) { partial = true; transcription = { state: 'unsupported', reason: 'no_supported_audio_video', unprocessedMedia: manifest.length }; }
-          else {
-            const remaining = input.deadlineMs - (Date.now() - jobStartedAt);
-            if (remaining <= 0) throw fail('DEADLINE_EXCEEDED');
-            transcription = await transcribeMedia({ outputDirectory, media: selected.slice(0, 20), signal, deadlineMs: remaining, language: input.language ?? 'auto',
-              onCheckpoint: async value => { for (const name of value.files) if (!files.includes(name)) files.push(name); partial ||= value.state !== 'completed'; await checkpoint(); } });
-            transcription.unprocessedMedia = Math.max(0, selected.length - 20);
-            partial ||= transcription.state !== 'completed' || transcription.unprocessedMedia > 0;
-          }
-        }
         const formats = input.exportFormats ?? (operation === 'chat_export' ? ['jsonl', 'markdown', 'html'] : ['jsonl']);
         const exportOptions = { provider, operation, jobId, records, manifest, partial, coverage };
         if (formats.includes('markdown')) await writeNew('export.md', Buffer.from(formatResearchMarkdown(exportOptions)));
         if (formats.includes('html')) await writeNew('export.html', Buffer.from(formatResearchHtml(exportOptions)));
         if (manifest.length) await writeNew('media-manifest.json', Buffer.from(JSON.stringify({ schemaVersion: 1, provider, jobId, files: manifest }, null, 2) + '\n'));
-        await writeNew('export-manifest.json', Buffer.from(JSON.stringify({ schemaVersion: 1, provider, operation, jobId, provenance, count, coverage, sourceCoverage, partial, nextCursor, transcription, accountScopeBound: Boolean(scope), files, extractionFinishedAt: new Date().toISOString(), mediaBytes: totalMediaBytes }, null, 2) + '\n'));
+        await writeNew('export-manifest.json', Buffer.from(JSON.stringify({ schemaVersion: 1, provider, operation, jobId, provenance, count, coverage, sourceCoverage, partial, nextCursor, accountScopeBound: Boolean(scope), files, extractionFinishedAt: new Date().toISOString(), mediaBytes: totalMediaBytes }, null, 2) + '\n'));
         await checkpoint();
         settled = true;
         return { state: partial ? 'partial' : 'completed', count, files, evidence, truncated: partial, ...(nextCursor ? { nextCursor } : {}), ...(coverage ? { coverage } : {}) };

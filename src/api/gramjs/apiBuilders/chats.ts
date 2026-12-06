@@ -101,6 +101,7 @@ function buildApiChatFieldsFromPeerEntity(
   return {
     isMin,
     isLinkedInDiscussion: channel?.hasLink,
+    isInNews: channel && !isMin ? Boolean(channel.inNews) : undefined,
     areSignaturesShown: channel?.signatures,
     areProfilesShown: channel?.signatureProfiles,
     usernames,
@@ -142,6 +143,7 @@ function buildApiChatFieldsFromPeerEntity(
     level: channel?.level,
     hasAutoTranslation: channel?.autotranslation,
     withForumTabs: channel?.forumTabs,
+    withForumSidebar: channel?.forumSidebar,
 
     ...buildApiChatPermissions(peerEntity),
     ...buildApiChatRestrictions(peerEntity),

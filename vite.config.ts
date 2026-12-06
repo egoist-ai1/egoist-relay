@@ -86,8 +86,10 @@ export default defineConfig(({ mode }): UserConfig => {
   if (isProductionApp && (env.TEST_SESSION || appMockedClient === '1')) {
     throw new Error('Production build rejects test sessions and mocked clients');
   }
-  const telegramApiId = env.TELEGRAM_API_ID || '';
-  const telegramApiHash = env.TELEGRAM_API_HASH || '';
+  const telegramBuildEnv = process.env.BERESTA_BUILD_CONFIG_DIR
+    ? loadEnv(mode, process.env.BERESTA_BUILD_CONFIG_DIR, 'TELEGRAM_API_') : env;
+  const telegramApiId = telegramBuildEnv.TELEGRAM_API_ID || '';
+  const telegramApiHash = telegramBuildEnv.TELEGRAM_API_HASH || '';
   const workerReportBundles: OutputBundle[] = [];
   const plugins: PluginOption[] = [
     createBuildDiagnosticsExclusionPlugin(),

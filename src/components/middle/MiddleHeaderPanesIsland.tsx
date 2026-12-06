@@ -31,6 +31,8 @@ import BotVerificationPane from './panes/BotVerificationPane';
 import ChatReportPane from './panes/ChatReportPane';
 import HeaderPinnedMessage from './panes/HeaderPinnedMessage';
 import PaidMessageChargePane from './panes/PaidMessageChargePane';
+import SavedTagsPane from './panes/SavedTagsPane';
+import TranslationPane from './panes/TranslationPane';
 
 import styles from './MiddleHeaderPanesIsland.module.scss';
 
@@ -105,6 +107,8 @@ const MiddleHeaderPanesIsland = ({
   const [getBotAdState, setBotAdState] = useSignal<PaneState>(FALLBACK_PANE_STATE);
   const [getBotVerificationState, setBotVerificationState] = useSignal<PaneState>(FALLBACK_PANE_STATE);
   const [getPaidMessageChargeState, setPaidMessageChargeState] = useSignal<PaneState>(FALLBACK_PANE_STATE);
+  const [getSavedTagsState, setSavedTagsState] = useSignal<PaneState>(FALLBACK_PANE_STATE);
+  const [getTranslationState, setTranslationState] = useSignal<PaneState>(FALLBACK_PANE_STATE);
 
   const isGroupCallShown = threadId === MAIN_THREAD_ID && !chat?.isForum;
 
@@ -112,6 +116,7 @@ const MiddleHeaderPanesIsland = ({
     isGroupCallShown ? getGroupCallState : getFallbackPaneState,
     getChatReportState, getBotVerificationState,
     getPinnedState, getBotAdState, getPaidMessageChargeState,
+    getSavedTagsState, getTranslationState,
   ];
   const expectedReportCount = paneStateGetters.filter((getter) => getter !== getFallbackPaneState).length;
   const expectedReportCountRef = useRef(expectedReportCount);
@@ -375,7 +380,8 @@ const MiddleHeaderPanesIsland = ({
     settleRef.current = settle;
     settle();
   }, [cacheKey, getGroupCallState, getPinnedState,
-    getChatReportState, getBotAdState, getBotVerificationState, getPaidMessageChargeState]);
+    getChatReportState, getBotAdState, getBotVerificationState, getPaidMessageChargeState,
+    getSavedTagsState, getTranslationState]);
 
   if (!shouldRender) return undefined;
 
@@ -425,6 +431,15 @@ const MiddleHeaderPanesIsland = ({
       <PaidMessageChargePane
         peerId={chatId}
         onPaneStateChange={setPaidMessageChargeState}
+      />
+      <SavedTagsPane
+        chatId={chatId}
+        threadId={threadId}
+        onPaneStateChange={setSavedTagsState}
+      />
+      <TranslationPane
+        chatId={chatId}
+        onPaneStateChange={setTranslationState}
       />
     </div>
   );

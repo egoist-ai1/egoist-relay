@@ -13,16 +13,47 @@ const LAST_ACCESS_HEADER = 'X-Last-Access';
 const CACHE_TTL = 5 * 24 * 60 * 60 * 1000; // 5 days
 const ACCESS_THROTTLE = 24 * 60 * 60 * 1000; // 1 day
 const CLEANUP_INTERVAL = 1 * 60 * 60 * 1000; // 1 hour
+const FIRST_CLEANUP_DELAY = 30_000;
+const CLEANUP_BATCH_SIZE = 16;
 
 const CLEARABLE_CACHE_NAMES = [MEDIA_CACHE_NAME, MEDIA_CACHE_NAME_AVATARS, MEDIA_PROGRESSIVE_CACHE_NAME];
 const CACHE_KEY_BASE = `${self.location.origin}/`;
 
-cleanup(CLEARABLE_CACHE_NAMES);
-setInterval(() => {
-  cleanup(CLEARABLE_CACHE_NAMES);
-}, CLEANUP_INTERVAL);
-
 let isSupported: boolean | undefined;
+let maintenance: AbortController | undefined;
+let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function setMediaCacheMaintenanceEnabled(isEnabled: boolean) {
+  if (!isEnabled) {
+    maintenance?.abort();
+    maintenance = undefined;
+    clearTimeout(cleanupTimer);
+    return;
+  }
+  if (!cacheApi || maintenance) return;
+
+  const controller = new AbortController();
+  maintenance = controller;
+  // Основная вкладка обслуживает кэш аккаунта после запуска, когда чаты уже начали загружаться.
+  const runCleanup = async () => {
+    if (controller.signal.aborted) return;
+    await cleanup(controller.signal);
+    if (!controller.signal.aborted) cleanupTimer = setTimeout(scheduleIdleCleanup, CLEANUP_INTERVAL);
+  };
+  const scheduleIdleCleanup = () => {
+    const requestIdle = (self as unknown as {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    }).requestIdleCallback;
+    if (requestIdle) {
+      requestIdle(() => {
+        void runCleanup();
+      }, { timeout: 5000 });
+    } else {
+      void runCleanup();
+    }
+  };
+  cleanupTimer = setTimeout(scheduleIdleCleanup, FIRST_CLEANUP_DELAY);
+}
 
 export async function isCacheApiSupported() {
   if (!cacheApi) return false;
@@ -229,18 +260,22 @@ async function clearCache(resolvedCacheName: string) {
   }
 }
 
-export async function cleanup(cacheNames: string[]) {
+async function cleanup(signal: AbortSignal) {
   if (!cacheApi) return;
 
   try {
-    for (const cacheName of cacheNames) {
+    for (const cacheName of CLEARABLE_CACHE_NAMES) {
+      if (signal.aborted) return;
       const cache = await cacheApi.open(getCacheName(cacheName));
+      if (signal.aborted) return;
       const keys = await cache.keys();
       const now = Date.now();
 
-      for (const request of keys) {
-        await yieldToMain();
+      for (const [index, request] of keys.entries()) {
+        if (index % CLEANUP_BATCH_SIZE === 0) await yieldToMain();
+        if (signal.aborted) return;
         const response = await cache.match(request);
+        if (signal.aborted) return;
         if (!response) continue;
 
         const lastAccess = Number(response.headers.get(LAST_ACCESS_HEADER));

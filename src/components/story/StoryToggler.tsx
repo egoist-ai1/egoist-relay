@@ -53,13 +53,13 @@ function StoryToggler({
   const lang = useLang();
 
   const peers = useMemo(() => {
-    if (orderedPeerIds.length === 1) {
-      return [usersById[orderedPeerIds[0]] || chatsById[orderedPeerIds[0]]];
+    const availablePeers = orderedPeerIds.map((id) => usersById[id] || chatsById[id]).filter(Boolean);
+    if (availablePeers.length === 1) {
+      return availablePeers;
     }
 
-    return orderedPeerIds
-      .map((id) => usersById[id] || chatsById[id])
-      .filter((peer) => peer && peer.id !== currentUserId)
+    return availablePeers
+      .filter((peer) => peer.id !== currentUserId)
       .slice(0, PREVIEW_AVATAR_COUNT)
       .reverse();
   }, [currentUserId, orderedPeerIds, usersById, chatsById]);

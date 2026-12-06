@@ -6,7 +6,7 @@
 
   const STYLE_ID = 'egoist-x-typography-engine';
   const CSS_STYLES = `
-    :root { --egoist-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :root { --egoist-font-family: "Onest", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
     body { font-family: var(--egoist-font-family) !important; -webkit-font-smoothing: antialiased; }
     [data-testid="tweetText"], [data-testid="User-Name"], [role="heading"], input, textarea, button {
       font-family: var(--egoist-font-family) !important;

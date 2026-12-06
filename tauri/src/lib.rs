@@ -6,51 +6,37 @@ use tauri::{LogicalPosition, Manager};
 use url::Url;
 use uuid::Uuid;
 
-mod deeplink;
-
-mod tray;
-mod window;
-#[cfg(any(windows, test))]
-mod window_chrome;
-use crate::window::{WINDOW_STATES, WindowState};
-
-pub mod installer;
+mod fs_guard;
+mod media;
 pub mod multi_app;
-mod workspace_privacy;
-mod instagram_view;
-mod runtime;
-mod media_library;
-mod media_operations;
 #[cfg(windows)]
-mod windows_file_clipboard;
-mod media_store;
-mod social_share;
-mod social_stage;
-mod inline_media;
-mod youtube_player;
-mod bot_web_apps;
-mod native_theme;
-#[cfg(windows)]
-mod lagom_notifications;
+mod notifications;
 #[cfg(not(windows))]
-mod lagom_notifications {
+mod notifications {
   #[tauri::command]
   pub(crate) fn relay_lagom_telegram_notice(notice: serde_json::Value) -> bool {
     let _ = notice;
     false
   }
 }
-mod relay_cache;
-mod transcription;
-mod worker_job;
-mod dpapi;
-#[cfg(windows)]
-mod win_acl;
-mod telegram_download_queue;
-mod research_bridge;
-mod research_spool;
-mod research_social;
+mod platform;
+mod research;
+mod services;
+mod shell_state;
+mod tray;
 pub mod update;
+
+use crate::platform::window::{WINDOW_STATES, WindowState};
+#[cfg(any(windows, test))]
+use crate::platform::window_chrome;
+#[cfg(target_os = "macos")]
+use crate::platform::mac;
+use crate::platform::runtime;
+use crate::platform::native_theme;
+use crate::media::{inline_media, media_operations, social_share, social_stage, telegram_download_queue};
+use crate::research::bridge as research_bridge;
+use crate::research::social as research_social;
+use crate::services::{bot_api, bot_web_apps, deeplink, youtube_player};
 
 static RESEARCH_HEADLESS: LazyLock<AtomicBool> = LazyLock::new(|| AtomicBool::new(
   std::env::args_os().any(|argument| argument == "--research-headless")
@@ -109,7 +95,7 @@ pub static LAST_URL: LazyLock<std::sync::Mutex<String>> =
 
 pub const DEFAULT_WINDOW_TITLE: &str = match std::option_env!("APP_TITLE") {
   Some(title) => title,
-  None => "Береста",
+  None => "Р вЂР ВµРЎР‚Р ВµРЎРѓРЎвЂљР В°",
 };
 
 pub const BASE_URL: &str = match std::option_env!("BASE_URL") {
@@ -158,7 +144,7 @@ fn relay_control_status(app: tauri::AppHandle) -> serde_json::Value {
     "enabled": std::env::var("EGOIST_RELAY_CONTROL_MODE").as_deref() == Ok("background"),
     "background": is_background_control(),
     "isolatedTest": std::env::var("EGOIST_RELAY_SMOKE_TEST").as_deref() == Ok("1"),
-    "downloadProbeVersion": if multi_app::smoke_download_directory().is_some() { 1 } else { 0 },
+    "downloadProbeVersion": if crate::fs_guard::smoke_download_directory().is_some() { 1 } else { 0 },
     "appPid": std::process::id(),
     "mainLabel": "main",
     "mainWindowPresent": windows.contains_key("main"),
@@ -194,7 +180,7 @@ pub fn run() {
       window.data_directory = Some(profile.join("main"));
     }
   }
-  // Info для всего, Debug для своего кода; 2 МБ на файл, три файла в истории
+  // Info Р Т‘Р В»РЎРЏ Р Р†РЎРѓР ВµР С–Р С•, Debug Р Т‘Р В»РЎРЏ РЎРѓР Р†Р С•Р ВµР С–Р С• Р С”Р С•Р Т‘Р В°; 2 Р СљР вЂ Р Р…Р В° РЎвЂћР В°Р в„–Р В», РЎвЂљРЎР‚Р С‘ РЎвЂћР В°Р в„–Р В»Р В° Р Р† Р С‘РЎРѓРЎвЂљР С•РЎР‚Р С‘Р С‘
   let mut log_builder = tauri_plugin_log::Builder::default()
     .level(log::LevelFilter::Info)
     .level_for("app_lib", log::LevelFilter::Debug)
@@ -228,7 +214,7 @@ pub fn run() {
         window.show().unwrap_or_default();
         window.unminimize().unwrap_or_default();
         window.set_focus().unwrap_or_default();
-        // Будит усыплённый сервис, не полагаясь на событие Focused
+        // Р вЂРЎС“Р Т‘Р С‘РЎвЂљ РЎС“РЎРѓРЎвЂ№Р С—Р В»РЎвЂР Р…Р Р…РЎвЂ№Р в„– РЎРѓР ВµРЎР‚Р Р†Р С‘РЎРѓ, Р Р…Р Вµ Р С—Р С•Р В»Р В°Р С–Р В°РЎРЏРЎРѓРЎРЉ Р Р…Р В° РЎРѓР С•Р В±РЎвЂ№РЎвЂљР С‘Р Вµ Focused
         multi_app::refresh_main_window_visibility(app);
       } else if let Err(error) = create_main_window(app) {
         log::error!("Failed to restore the main Relay window: {error}");
@@ -237,10 +223,13 @@ pub fn run() {
     .plugin(tauri_plugin_os::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_shell::init())
-    .plugin(tauri_plugin_notification::init())
     .plugin(log_builder.build())
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init());
+
+  // Р вЂ™ Windows Telegram Р С‘РЎРѓР С—Р С•Р В»РЎРЉР В·РЎС“Р ВµРЎвЂљ WinRT, Р В° РЎРѓР С•РЎвЂ Р С‘Р В°Р В»РЎРЉР Р…РЎвЂ№Р С РЎРѓРЎвЂљРЎР‚Р В°Р Р…Р С‘РЎвЂ Р В°Р С Р Р…РЎС“Р В¶Р ВµР Р… Р С‘РЎРѓРЎвЂ¦Р С•Р Т‘Р Р…РЎвЂ№Р в„– Web Notification API.
+  #[cfg(not(windows))]
+  let app = app.plugin(tauri_plugin_notification::init());
 
   let app = app.on_window_event(|window, event| match event {
     tauri::WindowEvent::Resized(_) if window.label() == "main" => {
@@ -248,6 +237,9 @@ pub fn run() {
     }
     tauri::WindowEvent::Focused(true) if window.label() == "main" => {
       multi_app::refresh_main_window_visibility(window.app_handle());
+    }
+    tauri::WindowEvent::Focused(false) if window.label() == "main" => {
+      multi_app::refresh_notification_retries(window.app_handle());
     }
     tauri::WindowEvent::CloseRequested { api, .. } => {
       if window.label() == "main" {
@@ -296,20 +288,25 @@ pub fn run() {
 
   let app = app.setup(|app| {
     multi_app::note_main_thread();
+    shell_state::register_social_overlay_hook(multi_app::set_social_overlay);
+    shell_state::register_workspace_cover_hook(bot_web_apps::hide_for_workspace);
+    shell_state::register_service_ready_hook(research_social::service_ready);
+    media::media_types::register_cancel_capture_hook(social_share::cancel_detached_capture);
+    media::media_types::register_release_stage_hook(social_stage::release_request);
+    crate::research::spool::register_publisher(research_bridge::publish);
     if std::env::args_os().any(|argument| argument == "--research-recover-existing") {
       // This transient controller must hand off to the existing owner or exit before account initialization.
       std::process::exit(0);
     }
     // Manage app state
     app.manage(AppState::new(AppStateStruct::default()));
-    // Туннель поднимается до окон: WebView получают порт SOCKS при создании; без туннеля прокси смотрит на закрытый порт
+    // Р СћРЎС“Р Р…Р Р…Р ВµР В»РЎРЉ Р С—Р С•Р Т‘Р Р…Р С‘Р СР В°Р ВµРЎвЂљРЎРѓРЎРЏ Р Т‘Р С• Р С•Р С”Р С•Р Р…: WebView Р С—Р С•Р В»РЎС“РЎвЂЎР В°РЎР‹РЎвЂљ Р С—Р С•РЎР‚РЎвЂљ SOCKS Р С—РЎР‚Р С‘ РЎРѓР С•Р В·Р Т‘Р В°Р Р…Р С‘Р С‘; Р В±Р ВµР В· РЎвЂљРЎС“Р Р…Р Р…Р ВµР В»РЎРЏ Р С—РЎР‚Р С•Р С”РЎРѓР С‘ РЎРѓР СР С•РЎвЂљРЎР‚Р С‘РЎвЂљ Р Р…Р В° Р В·Р В°Р С”РЎР‚РЎвЂ№РЎвЂљРЎвЂ№Р в„– Р С—Р С•РЎР‚РЎвЂљ
     if let Err(err) = inline_media::initialize(app.handle()) {
       log::warn!("[EgoistRelay] Cannot clean temporary media: {err}");
     }
     if let Err(error) = media_operations::initialize(app.handle()) {
       log::warn!("[EgoistRelay] Media journal unavailable: {error}");
     }
-    transcription::initialize(app.handle());
 
     deeplink::setup(app.handle());
 
@@ -328,7 +325,7 @@ pub fn run() {
   let app = app.invoke_handler(tauri::generate_handler![
     mark_title_bar_overlay,
     set_notifications_count,
-    lagom_notifications::relay_lagom_telegram_notice,
+    notifications::relay_lagom_telegram_notice,
     set_window_title,
     open_new_window_cmd,
     save_current_url,
@@ -340,12 +337,6 @@ pub fn run() {
     research_bridge::relay_research_reply,
     research_bridge::relay_research_media_chunk,
     research_social::relay_research_social_reply,
-    installer::get_default_install_dir,
-    installer::choose_install_dir,
-    installer::minimize_installer,
-    installer::close_installer,
-    installer::launch_installed_app,
-    installer::perform_install,
     multi_app::relay_media_download_file_name,
     multi_app::relay_media_download_prepare,
     multi_app::multi_set_content_visible,
@@ -382,10 +373,10 @@ pub fn run() {
     inline_media::relay_inline_resolve_media,
     inline_media::relay_inline_save_media,
     inline_media::relay_inline_cancel_media,
-    transcription::transcribe_voice,
-    transcription::cancel_voice_transcription,
     native_theme::relay_set_theme,
-    relay_cache::relay_clear_webview_cache,
+    crate::multi_app::relay_cache::relay_clear_webview_cache,
+    bot_api::telegram_bot_api,
+    services::telegram_cdn::relay_telegram_cdn_endpoint,
     update::commands::update_check,
     update::commands::update_install,
     update::commands::update_get_mode,
@@ -397,14 +388,13 @@ pub fn run() {
     .expect("error while building Egoist Relay")
     .run(|_app, event| match event {
       tauri::RunEvent::Exit => {
-        // Отметка штатного выхода: сбои дочерних процессов без неё в журнале отличаются от закрытия
+        // Р С›РЎвЂљР СР ВµРЎвЂљР С”Р В° РЎв‚¬РЎвЂљР В°РЎвЂљР Р…Р С•Р С–Р С• Р Р†РЎвЂ№РЎвЂ¦Р С•Р Т‘Р В°: РЎРѓР В±Р С•Р С‘ Р Т‘Р С•РЎвЂЎР ВµРЎР‚Р Р…Р С‘РЎвЂ¦ Р С—РЎР‚Р С•РЎвЂ Р ВµРЎРѓРЎРѓР С•Р Р† Р В±Р ВµР В· Р Р…Р ВµРЎвЂ Р Р† Р В¶РЎС“РЎР‚Р Р…Р В°Р В»Р Вµ Р С•РЎвЂљР В»Р С‘РЎвЂЎР В°РЎР‹РЎвЂљРЎРѓРЎРЏ Р С•РЎвЂљ Р В·Р В°Р С”РЎР‚РЎвЂ№РЎвЂљР С‘РЎРЏ
         log::info!("[EgoistRelay] Exit requested");
         media_operations::flush_journal();
         research_bridge::shutdown();
         inline_media::shutdown();
         social_stage::shutdown();
-        transcription::shutdown();
-        // Последним: Xray нужен мосту и медиа-воркерам до их остановки
+        // Р СџР С•РЎРѓР В»Р ВµР Т‘Р Р…Р С‘Р С: Xray Р Р…РЎС“Р В¶Р ВµР Р… Р СР С•РЎРѓРЎвЂљРЎС“ Р С‘ Р СР ВµР Т‘Р С‘Р В°-Р Р†Р С•РЎР‚Р С”Р ВµРЎР‚Р В°Р С Р Т‘Р С• Р С‘РЎвЂ¦ Р С•РЎРѓРЎвЂљР В°Р Р…Р С•Р Р†Р С”Р С‘
       }
       _ => {}
     });
@@ -413,7 +403,7 @@ pub fn run() {
 #[tauri::command]
 #[cfg(target_os = "macos")]
 fn mark_title_bar_overlay(window: tauri::Window, is_overlay: bool, is_mobile: Option<bool>) {
-  use crate::mac;
+  use crate::platform::mac;
 
   let mut is_mobile_val = false;
 
@@ -551,20 +541,31 @@ fn create_main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, St
   let config = app.config().app.windows.iter().find(|window| window.label == "main")
     .ok_or("Main window configuration is missing")?;
   let show_on_launch = !should_avoid_foreground();
+  let check_telegram_news = std::env::args_os().any(|arg| arg == "--check-telegram-news");
+  static DRAFT_CHECK_ASSIGNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+  let check_telegram_draft = if !show_on_launch && !check_telegram_news
+    && std::env::args_os().any(|arg| arg == "--check-telegram-draft")
+    && !DRAFT_CHECK_ASSIGNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+  {
+    format!("'{}'", Uuid::new_v4())
+  } else {
+    "undefined".to_string()
+  };
   let main_builder = tauri::WebviewWindowBuilder::from_config(app, config)
     .map_err(|err| err.to_string())?
   .visible(cfg!(not(windows)) && show_on_launch)
   .focused(cfg!(not(windows)) && show_on_launch)
   .disable_drag_drop_handler()
   .initialization_script(&format!(
-    "window.tauri = {{ version: '{}', updaterEnabled: {}, youtubePlayerSmoke: {} }};",
-    env!("CARGO_PKG_VERSION"), update::updater_enabled(), youtube_player::smoke_fixture_enabled()
+    "window.tauri = {{ version: '{}', updaterEnabled: {}, youtubePlayerSmoke: {}, checkTelegramNews: {}, checkTelegramDraft: {} }};",
+    env!("CARGO_PKG_VERSION"), update::updater_enabled(), youtube_player::smoke_fixture_enabled(),
+    check_telegram_news, check_telegram_draft
   ))
   .on_download(|window, event| multi_app::handle_download(&window, "telegram", event));
 
   // Главное окно (Telegram) тоже ходит в сеть только через туннель; окна с window_features наследуют окружение
   #[cfg(windows)]
-  let mut main_builder = main_builder.additional_browser_args(&multi_app::service_browser_arguments("telegram"));
+  let mut main_builder = main_builder.additional_browser_args(&crate::fs_guard::service_browser_arguments("telegram"));
 
   if std::env::var("EGOIST_RELAY_SMOKE_TEST").as_deref() == Ok("1") {
     let profile = std::env::var_os("EGOIST_RELAY_TEST_PROFILE")

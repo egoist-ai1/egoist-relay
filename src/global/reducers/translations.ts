@@ -1,4 +1,3 @@
-import type { ApiFormattedText } from '../../api/types';
 import type { TextSummary, TranslatedMessage, TranslationTone } from '../../types';
 import type { GlobalState, TabArgs } from '../types';
 
@@ -74,85 +73,22 @@ export function clearMessageTranslation<T extends GlobalState>(
   };
 }
 
-export function updateMessageTranslations<T extends GlobalState>(
-  global: T,
-  chatId: string,
-  messageIds: number[],
-  toLanguageCode: string,
-  translations: ApiFormattedText[],
-  tone?: TranslationTone,
-) {
-  messageIds.forEach((messageId, index) => {
-    const text = translations[index];
-    global = updateMessageTranslation(global, chatId, messageId, toLanguageCode, {
-      text: text?.text?.length ? text : undefined,
-      isPending: false,
-    }, tone);
-  });
-
-  return global;
-}
-
-export function clearChatTranslations<T extends GlobalState>(
+export function resetFailedChatTranslations<T extends GlobalState>(
   global: T, chatId: string, toLanguageCode: string,
 ) {
   const chatTranslations = global.translations.byChatId[chatId];
   if (!chatTranslations) return global;
 
-  const filteredByLangCode = Object.fromEntries(
-    Object.entries(chatTranslations.byLangCode).filter(([cacheKey]) => {
-      return parseTranslationCacheKey(cacheKey).languageCode !== toLanguageCode;
-    }),
-  );
-
-  return {
-    ...global,
-    translations: {
-      ...global.translations,
-      byChatId: {
-        ...global.translations.byChatId,
-        [chatId]: {
-          ...chatTranslations,
-          byLangCode: filteredByLangCode,
-        },
-      },
-    },
-  };
-}
-
-export function updateRequestedChatTranslation<T extends GlobalState>(
-  global: T, chatId: string, toLanguageCode?: string, tone?: TranslationTone, ...[tabId = getCurrentTabId()]: TabArgs<T>
-) {
-  const tabState = selectTabState(global, tabId);
-  const existingChat = tabState.requestedTranslations.byChatId[chatId];
-  global = updateTabState(global, {
-    requestedTranslations: {
-      ...tabState.requestedTranslations,
-      byChatId: {
-        ...tabState.requestedTranslations.byChatId,
-        [chatId]: {
-          ...existingChat,
-          toLanguage: toLanguageCode,
-          tone: tone !== undefined ? tone : existingChat?.tone,
-        },
-      },
-    },
-  }, tabId);
-
-  return global;
-}
-
-export function removeRequestedChatTranslation<T extends GlobalState>(
-  global: T, chatId: string, ...[tabId = getCurrentTabId()]: TabArgs<T>
-) {
-  const tabState = selectTabState(global, tabId);
-
-  global = updateTabState(global, {
-    requestedTranslations: {
-      ...tabState.requestedTranslations,
-      byChatId: omit(tabState.requestedTranslations.byChatId, [chatId]),
-    },
-  }, tabId);
+  Object.entries(chatTranslations.byLangCode).forEach(([cacheKey, translations]) => {
+    const { languageCode, tone } = parseTranslationCacheKey(cacheKey);
+    if (languageCode !== toLanguageCode) return;
+    Object.entries(translations).forEach(([messageId, translation]) => {
+      if (translation.isPending !== false || translation.text || translation.retryAt !== undefined) return;
+      global = updateMessageTranslation(global, chatId, Number(messageId), languageCode, {
+        isPending: undefined, attempts: undefined,
+      }, tone);
+    });
+  });
 
   return global;
 }

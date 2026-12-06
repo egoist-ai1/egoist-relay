@@ -5,7 +5,7 @@ import type {
   ApiPhoneCall, ApiUser,
 } from '../api/types';
 import type { GlobalState } from '../global/types';
-import { ApiMediaFormat } from '../api/types';
+import { ApiMediaFormat, MAIN_THREAD_ID } from '../api/types';
 
 import { APP_NAME, DEBUG, IS_TEST } from '../config';
 import {
@@ -23,6 +23,7 @@ import {
 } from '../global/helpers/notifications';
 import { getMessageSenderName } from '../global/helpers/peers';
 import {
+  selectChat,
   selectCurrentMessageList,
   selectCustomEmoji,
   selectIsChatWithSelf,
@@ -33,10 +34,12 @@ import {
   selectSettingsKeys,
   selectTopicFromMessage,
 } from '../global/selectors';
+import { selectThreadIdFromMessage, selectThreadReadState } from '../global/selectors/threads';
 import { callApi } from '../api/gramjs';
 import { IS_TAURI } from './browser/globalEnvironment';
 import { IS_SERVICE_WORKER_SUPPORTED, IS_TOUCH_ENV, IS_WINDOWS } from './browser/windowEnvironment';
 import jsxToHtml from './element/jsxToHtml';
+import { buildMessageKey, isLocalMessageId, type MessageKey } from './keys/messageKey';
 import { buildCollectionByKey } from './iteratees';
 import { getTranslationFn } from './localization';
 import * as mediaLoader from './mediaLoader';
@@ -45,6 +48,7 @@ import { debounce } from './schedulers';
 import { getServerTime } from './serverTime';
 
 import MessageSummary from '../components/common/MessageSummary';
+import LimitedMap from './primitives/LimitedMap';
 
 function getDeviceToken(subscription: PushSubscription) {
   const data = subscription.toJSON();
@@ -117,6 +121,9 @@ const expirationTime = 12 * 60 * 60 * 1000; // 12 hours
 const soundPlayedDelay = 3 * 1000;
 const MAX_TOAST_AVATAR_BYTES = 90 * 1024;
 const TOAST_AVATAR_WAIT_MS = 200;
+const LOCKED_DUPLICATE_WINDOW_MS = 4000;
+const MAX_RECENT_LOCKED_NOTICES = 128;
+const recentLockedNotices = new LimitedMap<MessageKey, { expiresAt: number }>(MAX_RECENT_LOCKED_NOTICES);
 const soundPlayedIds = new Set<string>();
 const notificationSound = new Audio('./notification.mp3');
 notificationSound.setAttribute('mozaudiochannel', 'notification');
@@ -302,12 +309,11 @@ export async function subscribe() {
   });
 }
 
-function checkIfShouldNotify(chat: ApiChat, message: Partial<ApiMessage>) {
-  const global = getGlobal();
+function checkIfShouldNotify(global: GlobalState, chat: ApiChat, message: ApiMessage, isReaction: boolean) {
   const notifyDefaults = selectNotifyDefaults(global);
   const notifyException = getChatNotifyException(global, chat);
   const isChatMuted = getIsChatMuted(chat, notifyDefaults, notifyException);
-  const topic = selectTopicFromMessage(global, message as ApiMessage);
+  const topic = selectTopicFromMessage(global, message);
   const topicMutedUntil = topic?.notifySettings.mutedUntil;
   const isMuted = topicMutedUntil === undefined ? isChatMuted : topicMutedUntil > getServerTime();
   const shouldNotifyAboutPinnedMessages = global.settings.byKey.shouldNotifyAboutPinnedMessages;
@@ -316,11 +322,15 @@ function checkIfShouldNotify(chat: ApiChat, message: Partial<ApiMessage>) {
   const isPinMessage = message.content?.action?.type === 'pinMessage';
   const shouldSkipPinnedMessageNotification = isPinMessage && !shouldNotifyAboutPinnedMessages;
   const shouldNotifyAboutMessage = message.content?.action?.type !== 'phoneCall';
+  const useDesktopNotices = shouldUseDesktopNotices();
+  const isNewPrivateMessage = useDesktopNotices && chat.type === 'chatTypePrivate' && !isReaction
+    && !message.isOutgoing && !isLocalMessageId(message.id) && !message.content?.action;
   if (shouldSkipPinnedMessageNotification || (isMuted && !shouldIgnoreMute) || !shouldNotifyAboutMessage
-    || chat.isNotJoined || !chat.isListed || selectIsChatWithSelf(global, chat.id)) {
+    || chat.isNotJoined || (!chat.isListed && !isNewPrivateMessage)
+    || selectIsChatWithSelf(global, chat.id)) {
     return false;
   }
-  if (shouldUseDesktopNotices()) return true;
+  if (useDesktopNotices) return !chat.isForbidden && (isReaction || !checkIfMessageWasRead(global, chat, message));
 
   // On touch devices show notifications when chat is not active
   if (IS_TOUCH_ENV) {
@@ -334,27 +344,51 @@ function checkIfShouldNotify(chat: ApiChat, message: Partial<ApiMessage>) {
   return !document.hasFocus();
 }
 
-function getNotificationContent(chat: ApiChat, message: ApiMessage, reaction?: ApiPeerReaction) {
-  const global = getGlobal();
-  let sender = selectSender(global, message);
-  const hasReaction = Boolean(reaction);
-  if (hasReaction) {
-    sender = selectPeer(global, reaction.peerId);
+function checkIfMessageWasRead(global: GlobalState, chat: ApiChat, message: ApiMessage) {
+  const threadId = selectThreadIdFromMessage(global, message);
+  const readState = selectThreadReadState(global, chat.id, threadId);
+  if (readState?.lastReadInboxMessageId !== undefined && message.id <= readState.lastReadInboxMessageId) {
+    return true;
   }
 
+  if (chat.isForum || threadId === MAIN_THREAD_ID) return false;
+  const mainReadState = selectThreadReadState(global, chat.id, MAIN_THREAD_ID);
+  return mainReadState?.lastReadInboxMessageId !== undefined && message.id <= mainReadState.lastReadInboxMessageId;
+}
+
+function getIsMessageNotificationSilent(global: GlobalState, chat: ApiChat, message: ApiMessage) {
+  const topicHasSound = selectTopicFromMessage(global, message)?.notifySettings.hasSound;
+  return topicHasSound === undefined
+    ? getIsChatSilent(chat, selectNotifyDefaults(global), getChatNotifyException(global, chat))
+    : !topicHasSound;
+}
+
+function getNotificationPreview(
+  global: GlobalState, chat: ApiChat, message: ApiMessage, reaction?: ApiPeerReaction,
+) {
+  const topicPreview = shouldUseDesktopNotices()
+    ? selectTopicFromMessage(global, message)?.notifySettings.shouldShowPreviews
+    : undefined;
+  const showPreview = !global.passcode.isScreenLocked && (topicPreview
+    ?? getShouldShowMessagePreview(chat, selectNotifyDefaults(global), getChatNotifyException(global, chat)));
+  const sender = showPreview
+    ? (reaction ? selectPeer(global, reaction.peerId) : selectSender(global, message))
+    : undefined;
+  return { showPreview, sender, avatarPeer: sender || chat };
+}
+
+function getNotificationContent(global: GlobalState, chat: ApiChat, message: ApiMessage, reaction?: ApiPeerReaction) {
   const { isScreenLocked } = global.passcode;
   const isSelf = chat.id === global.currentUserId;
-
   const lang = getTranslationFn();
   const useDesktopNotices = shouldUseDesktopNotices();
-  const showPreview = !isScreenLocked
-    && getShouldShowMessagePreview(chat, selectNotifyDefaults(global), getChatNotifyException(global, chat));
-  const senderName = showPreview && sender ? getMessageSenderName(lang, chat.id, sender) : undefined;
+  const { showPreview, sender, avatarPeer } = getNotificationPreview(global, chat, message, reaction);
+  const senderName = sender ? getMessageSenderName(lang, chat.id, sender) : undefined;
   let body: string;
   if (showPreview) {
     let summary = jsxToHtml(<span><MessageSummary message={message} /></span>)[0].textContent || '';
 
-    if (hasReaction) {
+    if (reaction) {
       const emoji = getReactionEmoji(reaction);
       summary = oldTranslate('PushReactText', [emoji, summary]);
     }
@@ -370,7 +404,7 @@ function getNotificationContent(chat: ApiChat, message: ApiMessage, reaction?: A
     title += ' 🔕';
   }
 
-  return { title, body, avatarPeer: showPreview ? sender || chat : chat };
+  return { title, body, avatarPeer, showPreview };
 }
 
 async function getAvatar(chat: ApiPeer) {
@@ -415,6 +449,11 @@ async function encodeDesktopNoticeAvatar(avatar?: string) {
 }
 
 async function getDesktopNoticeAvatar(peer: ApiPeer) {
+  if (document.hidden) {
+    const imageHash = getChatAvatarHash(peer);
+    return imageHash ? encodeDesktopNoticeAvatar(mediaLoader.getFromMemory(imageHash)) : undefined;
+  }
+
   let timeout: number | undefined;
   try {
     return await Promise.race([
@@ -431,11 +470,12 @@ async function getDesktopNoticeAvatar(peer: ApiPeer) {
 }
 
 async function showDesktopNotice(
-  title: string,
-  body: string,
   peer: ApiPeer,
-  isSilent: boolean,
   target: { chatId?: string; messageId?: number },
+  getContent: (global: GlobalState) => {
+    title: string; body: string; avatarPeer?: ApiPeer; isSilent: boolean;
+  } | undefined,
+  duplicateKey?: MessageKey,
 ) {
   const wasLocked = getGlobal().passcode.isScreenLocked;
   try {
@@ -448,16 +488,32 @@ async function showDesktopNotice(
     const { hasWebNotifications, notificationSoundVolume } = selectSettingsKeys(global);
     if (!hasWebNotifications) return;
 
-    const delivered = await invoke<boolean>('relay_lagom_telegram_notice', {
-      notice: {
-        title: isScreenLocked ? 'Telegram' : title,
-        body: isScreenLocked ? getTranslationFn()('NotificationMessageTextHidden') : body,
-        icon: isScreenLocked ? undefined : icon,
-        volume: notificationSoundVolume,
-        isSilent,
-        target: isScreenLocked ? {} : target,
-      },
-    });
+    const content = getContent(global);
+    if (!content) return;
+    const { title, body, avatarPeer, isSilent } = content;
+    const canShowAvatar = !isScreenLocked && avatarPeer?.id === peer.id
+      && getChatAvatarHash(avatarPeer) === getChatAvatarHash(peer);
+    const lockedDuplicateKey = isScreenLocked ? duplicateKey : undefined;
+    const reservation = lockedDuplicateKey ? reserveLockedNotice(lockedDuplicateKey) : undefined;
+    if (lockedDuplicateKey && !reservation) return;
+
+    let delivered = false;
+    try {
+      delivered = await invoke<boolean>('relay_lagom_telegram_notice', {
+        notice: {
+          title: isScreenLocked ? 'Telegram' : title,
+          body: isScreenLocked ? getTranslationFn()('NotificationMessageTextHidden') : body,
+          icon: canShowAvatar ? icon : undefined,
+          volume: notificationSoundVolume,
+          isSilent,
+          target: isScreenLocked ? {} : target,
+        },
+      });
+    } finally {
+      if (!delivered && lockedDuplicateKey && recentLockedNotices.get(lockedDuplicateKey) === reservation) {
+        recentLockedNotices.delete(lockedDuplicateKey);
+      }
+    }
     if (!delivered && DEBUG) {
       // eslint-disable-next-line no-console
       console.warn('[LagomAlerts] Desktop notice was not accepted');
@@ -470,6 +526,19 @@ async function showDesktopNotice(
   }
 }
 
+function reserveLockedNotice(key: MessageKey) {
+  // Ключ остаётся в WebView, пока у скрытого уведомления нет цели в IPC
+  const now = performance.now();
+  recentLockedNotices.forEach(({ expiresAt }, seenKey) => {
+    if (expiresAt <= now) recentLockedNotices.delete(seenKey);
+  });
+  if (recentLockedNotices.has(key)) return undefined;
+
+  const reservation = { expiresAt: now + LOCKED_DUPLICATE_WINDOW_MS };
+  recentLockedNotices.set(key, reservation);
+  return reservation;
+}
+
 export async function notifyAboutCall({
   call, user,
 }: {
@@ -480,7 +549,12 @@ export async function notifyAboutCall({
   const incomingCall = oldTranslate('VoipIncoming');
   if (shouldUseDesktopNotices()) {
     const name = getUserFullName(user);
-    await showDesktopNotice(name || incomingCall, name ? incomingCall : '', user, false, {});
+    await showDesktopNotice(user, {}, () => ({
+      title: name || incomingCall,
+      body: name ? incomingCall : '',
+      avatarPeer: user,
+      isSilent: false,
+    }));
     return;
   }
 
@@ -520,20 +594,15 @@ export async function notifyAboutMessage({
   chat,
   message,
   isReaction = false,
-}: { chat: ApiChat; message: Partial<ApiMessage>; isReaction?: boolean }) {
+}: { chat: ApiChat; message: ApiMessage; isReaction?: boolean }) {
   const global = getGlobal();
   const { hasWebNotifications } = selectSettingsKeys(global);
-  if (!checkIfShouldNotify(chat, message)) return;
-  const isChatSilent = getIsChatSilent(
-    chat, selectNotifyDefaults(global), getChatNotifyException(global, chat),
-  );
-  const topic = selectTopicFromMessage(global, message as ApiMessage);
-  const isSilent = topic?.notifySettings.hasSound === undefined ? isChatSilent : !topic.notifySettings.hasSound;
+  if (!checkIfShouldNotify(global, chat, message, isReaction)) return;
   const useDesktopNotices = shouldUseDesktopNotices();
 
   const areNotificationsSupported = checkIfNotificationsSupported();
   if (!hasWebNotifications || !areNotificationsSupported) {
-    if (!isSilent && !message.isSilent && !isReaction && !IS_TAURI) {
+    if (!message.isSilent && !isReaction && !IS_TAURI && !getIsMessageNotificationSilent(global, chat, message)) {
       // Only play sound if web notifications are disabled
       playNotifySoundDebounced(String(message.id) || chat.id);
     }
@@ -546,18 +615,29 @@ export async function notifyAboutMessage({
   // Do not notify about reactions on messages that are not outgoing
   if (isReaction && !activeReaction) return;
 
-  // If this is a custom emoji reaction we need to make sure it is loaded
-  if (isReaction && activeReaction?.reaction.type === 'custom') {
-    await loadCustomEmoji(activeReaction.reaction.documentId);
-  }
-
   if (useDesktopNotices) {
-    const { title, body, avatarPeer } = getNotificationContent(chat, message as ApiMessage, activeReaction);
-    await showDesktopNotice(title, body, avatarPeer, Boolean(isSilent || isReaction || message.isSilent), {
+    const { avatarPeer, showPreview } = getNotificationPreview(global, chat, message, activeReaction);
+    await showDesktopNotice(avatarPeer, {
       chatId: chat.id,
       messageId: message.id,
-    });
+    }, (latestGlobal) => {
+      const latestChat = selectChat(latestGlobal, chat.id) || chat;
+      if (!checkIfShouldNotify(latestGlobal, latestChat, message, isReaction)) return undefined;
+      const content = getNotificationContent(latestGlobal, latestChat, message, activeReaction);
+      const isSilent = Boolean(isReaction || message.isSilent)
+        || getIsMessageNotificationSilent(latestGlobal, latestChat, message);
+      return {
+        ...content,
+        avatarPeer: showPreview && !content.showPreview ? undefined : content.avatarPeer,
+        isSilent,
+      };
+    }, isReaction ? undefined : buildMessageKey(chat.id, message.id));
     return;
+  }
+
+  const isSilent = getIsMessageNotificationSilent(global, chat, message);
+  if (isReaction && activeReaction?.reaction.type === 'custom') {
+    await loadCustomEmoji(activeReaction.reaction.documentId);
   }
 
   const avatar = getGlobal().passcode.isScreenLocked ? undefined : await getAvatar(chat);
@@ -566,7 +646,7 @@ export async function notifyAboutMessage({
   const {
     title,
     body,
-  } = getNotificationContent(chat, message as ApiMessage, activeReaction);
+  } = getNotificationContent(getGlobal(), chat, message, activeReaction);
 
   if (IS_TAURI && getGlobal().passcode.isScreenLocked) return;
 
@@ -607,7 +687,7 @@ export async function notifyAboutMessage({
       notification.close();
       dispatch.focusMessage({
         chatId: chat.id,
-        messageId: message.id!,
+        messageId: message.id,
         shouldReplaceHistory: true,
       });
       if (window.focus) {

@@ -45,6 +45,7 @@ import Link from '../../ui/Link';
 import ListItem from '../../ui/ListItem';
 import TextArea from '../../ui/TextArea';
 import Chat from '../main/Chat';
+import OwnAppearanceModal from './OwnAppearanceModal';
 
 import styles from './SettingsEditProfile.module.scss';
 
@@ -121,6 +122,7 @@ const SettingsEditProfile = ({
   const [personalChannelId, setPersonalChannelId] = useState(currentPersonalChannelId);
   const [personalChannelSearch, setPersonalChannelSearch] = useState('');
   const [isPersonalChannelPickerOpen, openPersonalChannelPicker, closePersonalChannelPicker] = useFlag();
+  const [isAppearanceModalOpen, openAppearanceModal, closeAppearanceModal] = useFlag();
 
   const selectPersonalChannel = useCallback((global: GlobalState) => {
     return personalChannelId ? selectChat(global, personalChannelId) : undefined;
@@ -464,7 +466,22 @@ const SettingsEditProfile = ({
         <IslandDescription dir={lang.isRtl ? 'rtl' : undefined}>
           {lang('PersonalChannelDescription')}
         </IslandDescription>
+
+        <Island>
+          <ListItem
+            icon="colorize"
+            narrow
+            onClick={openAppearanceModal}
+          >
+            {lang('RelayOwnAppearance')}
+          </ListItem>
+        </Island>
       </Surface>
+
+      <OwnAppearanceModal
+        isOpen={isAppearanceModalOpen}
+        onClose={closeAppearanceModal}
+      />
 
       <FloatingActionButton
         isShown={isSaveButtonShown}

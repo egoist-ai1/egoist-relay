@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "egoist_relay"
-version = "1.11.11"
+version = "1.13.0"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",

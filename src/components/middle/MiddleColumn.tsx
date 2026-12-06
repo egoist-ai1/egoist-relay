@@ -46,6 +46,7 @@ import {
   selectIsUserBlocked,
   selectNotifyDefaults,
   selectNotifyException,
+  selectPeerFullInfo,
   selectPeerPaidMessagesStars,
   selectPinnedIds,
   selectTabState,
@@ -65,6 +66,7 @@ import captureEscKeyListener from '../../util/captureEscKeyListener';
 import { waitForTransitionEnd } from '../../util/cssAnimationEndListeners';
 import { isUserId } from '../../util/entities/ids';
 import { resolveTransitionName } from '../../util/resolveTransitionName';
+import { buildThemeSettingsFromWallpaper } from '../../util/wallpaper';
 import getHasMiddleFooter, { getHasFooterActionBar } from './helpers/getHasMiddleFooter';
 import { measureFooterContentHeight, syncMessageListBottomReserve } from './helpers/messageListReserves';
 
@@ -86,6 +88,7 @@ import Composer from '../common/Composer';
 import PrivacySettingsNoticeModal from '../common/PrivacySettingsNoticeModal.async';
 import SeenByModal from '../common/SeenByModal.async';
 import UnpinAllMessagesModal from '../common/UnpinAllMessagesModal.async';
+import ChannelNewsSubscription from '../main/feed/ChannelNewsSubscription';
 import Transition from '../ui/Transition';
 import ChatLanguageModal from './ChatLanguageModal.async';
 import { DropAreaState } from './composer/DropArea';
@@ -107,6 +110,7 @@ import './MiddleColumn.scss';
 
 interface OwnProps {
   leftColumnRef: ElementRef<HTMLDivElement>;
+  newsAccountId?: string;
   isMobile?: boolean;
   onPlayerPaneStateChange: (state: PaneState) => void;
 }
@@ -185,6 +189,7 @@ const KEYBOARD_SETTLE_DURATION = 400;
 
 function MiddleColumn({
   leftColumnRef,
+  newsAccountId,
   chatId,
   threadId,
   isComments,
@@ -532,6 +537,9 @@ function MiddleColumn({
     canUnblock: renderingCanUnblock,
     isChannelMuteBar: renderingIsChannelMuteBar,
   });
+  const withNewsSubscription = Boolean(newsAccountId && renderingIsChannel
+    && renderingChatId === chat?.id && renderingThreadId === MAIN_THREAD_ID && !isPinnedMessageList
+    && !renderingCanPost && (renderingCanSubscribe || renderingIsChannelMuteBar));
   const withMessageListBottomShift = hasFooterActionBar;
   const withExtraShift = Boolean(isMessagingDisabled || isSelectModeActive);
 
@@ -668,7 +676,15 @@ function MiddleColumn({
                     </div>
                   </div>
                 )}
-                {!isMessagingDisabled && (
+                {!isMessagingDisabled && withNewsSubscription && (
+                  <ChannelNewsSubscription
+                    key={renderingChatId}
+                    accountId={newsAccountId!}
+                    chatId={renderingChatId!}
+                    isMuted={renderingIsMuted}
+                  />
+                )}
+                {!isMessagingDisabled && !withNewsSubscription && (
                   <FooterActionBar
                     chatId={renderingChatId!}
                     isChannel={renderingIsChannel}
@@ -741,16 +757,24 @@ export default memo(withGlobal<OwnProps>(
     } = selectTabState(global);
     const currentMessageList = selectCurrentMessageList(global);
     const { leftColumnWidth } = global;
+    const peerWallpaper = currentMessageList?.chatId
+      ? selectPeerFullInfo(global, currentMessageList.chatId)?.wallpaper
+      : undefined;
+    const peerThemeSettings = peerWallpaper ? buildThemeSettingsFromWallpaper(peerWallpaper) : undefined;
+    const effectiveCustomBackground = peerWallpaper ? peerThemeSettings?.background : customBackground;
+    const effectiveBackgroundColor = peerWallpaper ? peerThemeSettings?.backgroundColor : backgroundColor;
+    const effectivePatternColor = peerWallpaper ? peerThemeSettings?.patternColor : patternColor;
+    const effectiveIsBlurred = peerWallpaper ? Boolean(peerWallpaper.settings?.isBlurred) : isBackgroundBlurred;
 
     const state: StateProps = {
       theme,
-      customBackground,
-      backgroundColor,
-      patternColor,
+      customBackground: effectiveCustomBackground,
+      backgroundColor: effectiveBackgroundColor,
+      patternColor: effectivePatternColor,
       actionMessageBg: selectActionMessageBg(global),
       isLeftColumnShown,
       isRightColumnShown: selectIsRightColumnShown(global, isMobile),
-      isBackgroundBlurred,
+      isBackgroundBlurred: effectiveIsBlurred,
       hasActiveMiddleSearch: Boolean(selectCurrentMiddleSearch(global)),
       isRichInputExpanded,
       isSelectModeActive: selectIsInSelectMode(global),

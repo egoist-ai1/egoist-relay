@@ -131,6 +131,15 @@ const INITIAL_KEYS: LangKey[] = [
   'RelayNoticeHistoryOpenService',
   'RelayOperationDetails',
   'RelayOperationHideDetails',
+  'AccDescrMoreOptions',
+  'AttachPhoto',
+  'AttachVideo',
+  'Loading',
+  'LeaveAComment',
+  'CommentsCount',
+  'ChannelStatsViewsCount',
+  'CopyLink',
+  'Forward',
 ];
 
 export default INITIAL_KEYS;

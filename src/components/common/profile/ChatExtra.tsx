@@ -1,5 +1,5 @@
 import {
-  memo, useMemo, useRef,
+  memo, useEffect, useMemo, useRef, useState,
 } from '../../../lib/teact/teact';
 import { getActions, getGlobal, withGlobal } from '../../../global';
 
@@ -32,9 +32,11 @@ import {
   selectChatFullInfo,
   selectCurrentMessageList,
   selectIsChatRestricted,
+  selectIsCurrentUserPremium,
   selectNotifyDefaults,
   selectNotifyException,
   selectTopicLink,
+  selectTranslationLanguage,
   selectUser,
   selectUserFullInfo,
 } from '../../../global/selectors';
@@ -44,6 +46,7 @@ import { copyTextToClipboard } from '../../../util/clipboard';
 import { formatPhoneNumberWithCode } from '../../../util/phoneNumber';
 import stopEvent from '../../../util/stopEvent';
 import { extractCurrentThemeParams } from '../../../util/themeStyle';
+import { callApi } from '../../../api/gramjs';
 import { ChatAnimationTypes } from '../../left/main/hooks';
 import formatUsername from '../helpers/formatUsername';
 import renderText from '../helpers/renderText';
@@ -99,6 +102,8 @@ type StateProps = {
   botAppPermissions?: BotAppPermissions;
   botVerification?: ApiBotVerification;
   canViewSubscribers?: boolean;
+  isCurrentUserPremium?: boolean;
+  translationLanguage: string;
 };
 
 const DEFAULT_MAP_CONFIG = {
@@ -133,6 +138,8 @@ const ChatExtra = ({
   style,
   isInSettings,
   canViewSubscribers,
+  isCurrentUserPremium,
+  translationLanguage,
 }: OwnProps & StateProps) => {
   const {
     showNotification,
@@ -147,6 +154,7 @@ const ChatExtra = ({
     toggleUserLocationPermission,
     requestNextManagementScreen,
     openQrCodeModal,
+    openPremiumModal,
   } = getActions();
 
   const {
@@ -165,6 +173,41 @@ const ChatExtra = ({
     note,
   } = userFullInfo || {};
   const oldLang = useOldLang();
+  const [translatedBio, setTranslatedBio] = useState<string>();
+  const [isBioOriginal, setIsBioOriginal] = useState(false);
+  const [isTranslatingBio, setIsTranslatingBio] = useState(false);
+
+  useEffect(() => {
+    setTranslatedBio(undefined);
+    setIsBioOriginal(false);
+    setIsTranslatingBio(false);
+  }, [chatOrUserId, description]);
+
+  const handleTranslateBio = useLastCallback(async () => {
+    if (!description || isTranslatingBio) return;
+    if (!isCurrentUserPremium) {
+      openPremiumModal({ initialSection: 'translations' });
+      return;
+    }
+    if (translatedBio) {
+      setIsBioOriginal((prev) => !prev);
+      return;
+    }
+    setIsTranslatingBio(true);
+    try {
+      const result = await callApi('translateText', {
+        texts: [{ text: description }],
+        toLanguageCode: translationLanguage,
+      });
+      const text = result?.translations?.[0]?.text;
+      if (text) {
+        setTranslatedBio(text);
+        setIsBioOriginal(false);
+      }
+    } finally {
+      setIsTranslatingBio(false);
+    }
+  });
   const lang = useLang();
 
   const { startViewTransition } = useViewTransition();
@@ -467,10 +510,21 @@ const ChatExtra = ({
             isStatic
             allowSelection
             style={createVtnStyle('description')}
+            rightElement={!isOwnProfile ? (
+              <Button
+                round
+                size="smaller"
+                color="translucent"
+                isLoading={isTranslatingBio}
+                ariaLabel={lang(translatedBio && !isBioOriginal ? 'RelayTranslateOriginal' : 'RelayTranslateBio')}
+                iconName="language"
+                onClick={handleTranslateBio}
+              />
+            ) : undefined}
           >
             <span className="title word-break allow-selection" dir={lang.isRtl ? 'rtl' : undefined}>
               {
-                renderText(description, [
+                renderText(translatedBio && !isBioOriginal ? translatedBio : description, [
                   'br',
                   shouldRenderAllLinks ? 'links' : 'tg_links',
                   'emoji',
@@ -727,6 +781,8 @@ export default memo(withGlobal<OwnProps>(
       isBotCanManageEmojiStatus: userFullInfo?.isBotCanManageEmojiStatus,
       botVerification,
       canViewSubscribers,
+      isCurrentUserPremium: selectIsCurrentUserPremium(global),
+      translationLanguage: selectTranslationLanguage(global),
     };
   },
 )(ChatExtra));

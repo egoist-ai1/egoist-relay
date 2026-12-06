@@ -10,7 +10,7 @@
   const STORY_GESTURE_GAP = 160;
   const STORY_SELECTOR = 'a[href^="/stories/"], a[href^="https://www.instagram.com/stories/"]';
   const CSS_STYLES = `
-    :root { --egoist-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :root { --egoist-font-family: "Onest", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
     body { font-family: var(--egoist-font-family) !important; -webkit-font-smoothing: antialiased; }
     [role="heading"], input, textarea, button { font-family: var(--egoist-font-family) !important; }
     .egoistRelayDirect svg rect { animation: none !important; }

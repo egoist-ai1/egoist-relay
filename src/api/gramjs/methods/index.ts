@@ -18,12 +18,18 @@ export * from './account';
 export * from './chats';
 
 export * from './messages';
+export * from './draftAudioTranscription';
+export * from './newsEvents';
+export * from './channelFeed';
+export * from './newsRatings';
+export * from './channelNewsTools';
 
 export * from './users';
 
 export * from './topPeers';
 
 export * from './symbols';
+export * from './stickerStudio';
 
 export * from './management';
 

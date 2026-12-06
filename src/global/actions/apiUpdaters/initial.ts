@@ -82,6 +82,8 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
       break;
 
     case 'requestReconnectApi':
+      if (global.connectionState === 'connectionStateApiIdRejected') break;
+
       global = { ...global, isSynced: false };
       setGlobal(global);
 
@@ -255,6 +257,7 @@ function onUpdateConnectionState<T extends GlobalState>(
   global: T, actions: RequiredGlobalActions, update: ApiUpdateConnectionState,
 ) {
   const { connectionState } = update;
+  if (global.connectionState === 'connectionStateApiIdRejected') return;
 
   const tabState = selectTabState(global, getCurrentTabId());
   if (connectionState === 'connectionStateReady' && tabState.isMasterTab && tabState.multitabNextAction) {

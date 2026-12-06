@@ -4,9 +4,12 @@ import { getGlobal } from '../global';
 import type {
   RelayResearchArgs, RelayResearchEvent, RelayResearchInput, RelayResearchResult,
 } from '../api/gramjs/methods/research';
+import type { TelegramDraftCheckReason } from './telegramDraftCheck';
+import type { TelegramNewsCheckReason } from './telegramNewsCheck';
 
 import { callApi } from '../api/gramjs';
 import { onBeforeUnload } from './schedulers';
+import { checkTelegramNews } from './telegramNewsCheck';
 type Operation = NonNullable<RelayResearchArgs['operation']>;
 type Binding = NonNullable<RelayResearchArgs['expectedAccount']>;
 type Request = {
@@ -32,10 +35,14 @@ type ActiveRequest = {
   pending?: Promise<RelayResearchResult | undefined>;
   cancellation?: Promise<void>;
 };
+type StatusReason = 'AUTH_REQUIRED' | 'TELEGRAM_SCREEN_LOCKED' | 'TELEGRAM_APP_STARTING'
+  | 'TELEGRAM_MASTER_TAB_PENDING' | 'TELEGRAM_CONNECTING' | 'TELEGRAM_CONNECTION_BROKEN'
+  | 'TELEGRAM_AUTH_PENDING' | 'TELEGRAM_CURRENT_USER_PENDING' | 'TELEGRAM_WORKER_DISCONNECTED'
+  | 'TELEGRAM_WORKER_STATUS_UNAVAILABLE' | 'TELEGRAM_APP_ID_REJECTED';
 type ProviderStatus = {
   provider: 'telegram';
   state: 'ready' | 'initializing' | 'auth_required' | 'unavailable';
-  reason?: string;
+  reason?: StatusReason | TelegramNewsCheckReason | TelegramDraftCheckReason;
   accountRef?: string;
   accountEpoch?: string;
   operations: Operation[];
@@ -44,7 +51,7 @@ type ProviderStatus = {
 };
 const OPERATIONS: Operation[] = [
   'discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download', 'join_chat',
-  'probe', 'comments', 'topics', 'similar_channels', 'invite_preview',
+  'probe', 'comments', 'topics', 'similar_channels', 'invite_preview', 'sticker_pack', 'transcribe_audio',
 ];
 const MAX_PARALLEL_TELEGRAM = 3;
 const MAX_FEATURES = 16;
@@ -162,7 +169,7 @@ async function handleRequest(request: Request) {
     return;
   }
   if (request.method !== 'run') {
-    const status = await fetchStatus();
+    const status = await fetchStatus(undefined, request.method === 'status');
     await publish(request, {
       kind: 'status', providers: [status],
     });
@@ -221,6 +228,10 @@ async function handleRequest(request: Request) {
       await settleCancellation(active);
       return;
     }
+    if (getTelegramStartupStatus()) {
+      await publishError(active, 'STALE_ACCOUNT');
+      return;
+    }
     active.phase = 'starting';
     let result = await callWorker(active, {
       command: 'start', jobId: request.jobId,
@@ -234,7 +245,7 @@ async function handleRequest(request: Request) {
         await settleCancellation(active);
         return;
       }
-      if (!isAccountReady()) {
+      if (getTelegramStartupStatus()) {
         await cancelRequest(active, 'STALE_ACCOUNT');
         await settleCancellation(active);
         return;
@@ -270,35 +281,84 @@ async function handleRequest(request: Request) {
     }
   }
 }
-async function fetchStatus(active?: ActiveRequest): Promise<ProviderStatus> {
-  if (!isAccountReady()) {
-    const authState = getGlobal().auth.state;
-    return {
-      provider: 'telegram', state: authState ? 'auth_required' : 'initializing',
-      reason: authState ? 'AUTH_REQUIRED' : 'INITIALIZING', operations: [...OPERATIONS],
-    };
-  }
-  const result = active ? await callWorker(active, {
+async function fetchStatus(active?: ActiveRequest, shouldCheckDiagnostics?: boolean): Promise<ProviderStatus> {
+  const startupStatus = getTelegramStartupStatus();
+  if (startupStatus) return startupStatus;
+
+  const canCheckNews = !active && shouldCheckDiagnostics && window.tauri?.checkTelegramNews === true;
+  const draftCheckLaunch = !active && shouldCheckDiagnostics ? window.tauri?.checkTelegramDraft : undefined;
+  const accountUserId = canCheckNews || draftCheckLaunch ? getGlobal().currentUserId : undefined;
+  const result = await (active ? callWorker(active, {
     command: 'status',
-  }) : await callApi('relayResearch', {
+  }) : callApi('relayResearch', {
     command: 'status',
-  });
+  })).catch(() => undefined);
+  const updatedStatus = getTelegramStartupStatus();
+  if (updatedStatus) return updatedStatus;
+
   const status = result?.events.find((event) => event.kind === 'status');
   const providers = status?.providers;
   const provider: unknown = Array.isArray(providers) ? providers[0] : undefined;
-  if (provider && typeof provider === 'object' && 'state' in provider && 'accountRef' in provider
-    && 'accountEpoch' in provider && typeof provider.accountRef === 'string'
-    && typeof provider.accountEpoch === 'string'
-    && ['ready', 'initializing', 'auth_required', 'unavailable'].includes(String(provider.state))) {
-    return {
-      provider: 'telegram', state: provider.state as ProviderStatus['state'],
-      accountRef: provider.accountRef, accountEpoch: provider.accountEpoch, operations: [...OPERATIONS],
-      maxConcurrent: readConcurrency(provider), features: readFeatures(provider),
-    };
+  if (provider && typeof provider === 'object' && 'state' in provider) {
+    if (provider.state === 'initializing') return buildStatus('initializing', 'TELEGRAM_CURRENT_USER_PENDING');
+    if (provider.state === 'unavailable') return buildStatus('unavailable', 'TELEGRAM_WORKER_DISCONNECTED');
+    if (provider.state === 'auth_required') return buildStatus('auth_required', 'AUTH_REQUIRED');
+    if (provider.state === 'ready' && 'accountRef' in provider && 'accountEpoch' in provider
+      && typeof provider.accountRef === 'string' && typeof provider.accountEpoch === 'string') {
+      const readyStatus: ProviderStatus = {
+        provider: 'telegram', state: 'ready',
+        accountRef: provider.accountRef, accountEpoch: provider.accountEpoch, operations: [...OPERATIONS],
+        maxConcurrent: readConcurrency(provider), features: readFeatures(provider),
+      };
+      if (canCheckNews || draftCheckLaunch) {
+        if (getGlobal().currentUserId !== accountUserId) {
+          return buildStatus('initializing', 'TELEGRAM_CURRENT_USER_PENDING');
+        }
+        if (accountUserId) {
+          const reason = await (draftCheckLaunch
+            ? import('./telegramDraftCheck').then(({ checkTelegramDraft }) => checkTelegramDraft(
+              draftCheckLaunch, accountUserId,
+            )) : checkTelegramNews()).catch(() => undefined);
+          const latestStatus = getTelegramStartupStatus();
+          if (latestStatus) return latestStatus;
+          if (getGlobal().currentUserId !== accountUserId) {
+            return buildStatus('initializing', 'TELEGRAM_CURRENT_USER_PENDING');
+          }
+          if (reason) readyStatus.reason = reason;
+        }
+      }
+      return readyStatus;
+    }
   }
-  return {
-    provider: 'telegram', state: 'initializing', reason: 'INITIALIZING', operations: [...OPERATIONS],
-  };
+  return buildStatus('initializing', 'TELEGRAM_WORKER_STATUS_UNAVAILABLE');
+}
+function getTelegramStartupStatus(): ProviderStatus | undefined {
+  const global = getGlobal();
+  if (global?.passcode?.isScreenLocked) return buildStatus('auth_required', 'TELEGRAM_SCREEN_LOCKED');
+  if (!global?.isInited || !global.auth || !global.passcode) {
+    return buildStatus('initializing', 'TELEGRAM_APP_STARTING');
+  }
+  if (global.connectionState === 'connectionStateApiIdRejected') {
+    return { provider: 'telegram', state: 'unavailable', reason: 'TELEGRAM_APP_ID_REJECTED', operations: [] };
+  }
+  if (!Object.values(global.byTabId || {}).some((tab) => tab.isMasterTab)) {
+    return buildStatus('initializing', 'TELEGRAM_MASTER_TAB_PENDING');
+  }
+  if (global.connectionState === 'connectionStateBroken') {
+    return buildStatus('unavailable', 'TELEGRAM_CONNECTION_BROKEN');
+  }
+  if (global.connectionState !== 'connectionStateReady') {
+    return buildStatus('initializing', 'TELEGRAM_CONNECTING');
+  }
+  const { state, isLoading, qrCode } = global.auth;
+  if (state === 'authorizationStateReady') return undefined;
+  if (!state || isLoading || (state === 'authorizationStateWaitQrCode' && !qrCode)) {
+    return buildStatus('initializing', 'TELEGRAM_AUTH_PENDING');
+  }
+  return buildStatus('auth_required', 'AUTH_REQUIRED');
+}
+function buildStatus(state: Exclude<ProviderStatus['state'], 'ready'>, reason: StatusReason): ProviderStatus {
+  return { provider: 'telegram', state, reason, operations: [...OPERATIONS] };
 }
 function readConcurrency(provider: object) {
   const value = 'maxConcurrent' in provider ? provider.maxConcurrent : undefined;
@@ -315,7 +375,12 @@ async function callWorker(active: ActiveRequest, args: RelayResearchArgs) {
   active.pending = pending;
   try {
     const result = await pending;
-    if (result?.events.some((event) => event.kind === 'error' && event.completionUncertain === true)) {
+    const stickerPack = active.request.input?.stickerPack;
+    const isStickerMutation = active.request.operation === 'sticker_pack'
+      && stickerPack && typeof stickerPack === 'object' && 'action' in stickerPack
+      && stickerPack.action !== 'get' && stickerPack.action !== 'profile_status_get';
+    if (result?.events.some((event) => (event.kind === 'error' && event.completionUncertain === true)
+      || (isStickerMutation && event.kind === 'records'))) {
       active.completionUncertain = true;
     }
     return result;
@@ -375,9 +440,6 @@ async function publish(request: Request, event: RelayResearchEvent) {
   await invoke<void>('relay_research_reply', {
     requestId: request.requestId, nonce: request.nonce, event,
   });
-}
-function isAccountReady() {
-  return getGlobal().auth.state === 'authorizationStateReady';
 }
 function isAddressedRequest(value: Request) {
   return value && typeof value === 'object'

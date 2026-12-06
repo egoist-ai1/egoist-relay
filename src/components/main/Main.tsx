@@ -9,7 +9,7 @@ import { addExtraClass, setExtraStyles } from '../../lib/teact/teact-dom';
 import { getActions, getGlobal, withGlobal } from '../../global';
 
 import type { ApiChatFolder, ApiLimitTypeWithModal, ApiStarGiftAuctionState, ApiUser } from '../../api/types';
-import type { TabState } from '../../global/types';
+import type { GlobalState, TabState } from '../../global/types';
 
 import { BASE_EMOJI_KEYWORD_LANG, DEBUG, FOLDERS_POSITION_LEFT, INACTIVE_MARKER } from '../../config';
 import { requestNextMutation } from '../../lib/fasterdom/fasterdom';
@@ -42,6 +42,11 @@ import { parseInitialLocationHash, parseLocationHash } from '../../util/routing'
 import updateIcon from '../../util/updateIcon';
 import { REM } from '../common/helpers/mediaDimensions';
 import { updateTopReserveWithScrollCompensation } from '../middle/helpers/messageListReserves';
+import { CHANNEL_FEED_API } from './feed/channelFeedApi';
+import { CHANNEL_FEED_RETURN_ID, ChannelFeedEntryContext } from './feed/channelFeedNavigation';
+import { canReadChannelFeedChat, canReadChannelFeedMessage } from './feed/channelFeedPermissions';
+import { getChannelFeedStrings } from './feed/channelFeedStrings';
+import useChannelFeedNavigation from './feed/useChannelFeedNavigation';
 
 import useInterval from '../../hooks/schedulers/useInterval';
 import useTimeout from '../../hooks/schedulers/useTimeout';
@@ -79,11 +84,13 @@ import ReceiptModal from '../payment/ReceiptModal.async';
 import RightColumn from '../right/RightColumn';
 import StoryViewer from '../story/StoryViewer.async';
 import AttachBotRecipientPicker from './AttachBotRecipientPicker.async';
+import BotManagement from './bots/BotManagement';
 import BotTrustModal from './BotTrustModal.async';
 import DeleteFolderDialog from './DeleteFolderDialog.async';
 import Dialogs from './Dialogs';
 import DownloadManager from './DownloadManager';
 import DraftRecipientPicker from './DraftRecipientPicker.async';
+import ChannelFeedScreen from './feed/ChannelFeedScreen';
 import FoldersSidebar from './FoldersSidebar';
 import ForwardRecipientPicker from './ForwardRecipientPicker.async';
 import GameModal from './GameModal';
@@ -93,12 +100,14 @@ import PremiumLimitReachedModal from './premium/common/PremiumLimitReachedModal.
 import GiveawayModal from './premium/GiveawayModal.async';
 import PremiumMainModal from './premium/PremiumMainModal.async';
 import StarsGiftingPickerModal from './premium/StarsGiftingPickerModal.async';
+import StickerStudio from './stickerStudio/StickerStudio';
 import ConfettiContainer from './visualEffects/ConfettiContainer';
 import SnapEffectContainer from './visualEffects/SnapEffectContainer';
 import WaveContainer from './visualEffects/WaveContainer';
 
 import './Main.scss';
 import backgroundStyles from '../../styles/_patternBackground.module.scss';
+import feedStyles from './feed/ChannelFeedScreen.module.scss';
 
 export interface OwnProps {
   isMobile?: boolean;
@@ -107,6 +116,9 @@ export interface OwnProps {
 type StateProps = {
   isMasterTab?: boolean;
   currentUserId?: string;
+  isScreenLocked?: boolean;
+  telegramConnection: GlobalState['connectionState'];
+  isNewsAvailable: boolean;
   isLeftColumnOpen: boolean;
   isMiddleColumnOpen: boolean;
   isRightColumnOpen: boolean;
@@ -200,6 +212,9 @@ const Main = ({
   noRightColumnAnimation,
   isSynced,
   currentUserId,
+  isScreenLocked,
+  telegramConnection,
+  isNewsAvailable,
   isAccountFrozen,
   isAppConfigLoaded,
   isFoldersSidebarShown,
@@ -317,12 +332,14 @@ const Main = ({
       updateIsOnline({ isOnline: true });
       loadConfig();
       loadAppConfig();
-      loadPeerColors();
       initMain();
-      loadContactList();
       checkAppVersion();
-      loadAuthorizations();
-      loadPasswordInfo();
+      onFullyIdle(() => {
+        loadPeerColors();
+        loadContactList();
+        loadAuthorizations();
+        loadPasswordInfo();
+      });
     }
   }, [isMasterTab, isSynced]);
 
@@ -330,40 +347,42 @@ const Main = ({
   useEffect(() => {
     if (isMasterTab && isSynced && isAppConfigLoaded && !isAccountFrozen) {
       loadAllChats({ listType: 'saved' });
-      loadAllStories();
-      loadAllHiddenStories();
-      loadPromoData();
-      loadContentSettings();
-      loadRecentReactions();
-      loadDefaultTagReactions();
-      loadAttachBots();
       loadNotificationSettings();
-      loadNotificationExceptions();
-      loadTopPeers({ category: 'botsInline' });
-      loadTopReactions();
-      loadStarStatus();
-      loadEmojiKeywords({ language: BASE_EMOJI_KEYWORD_LANG });
-      loadFeaturedEmojiStickers();
-      loadSavedReactionTags();
-      loadTopPeers({ category: 'botsApp' });
-      loadTopPeers({ category: 'botsGuestChat' });
-      loadPaidReactionPrivacy();
-      loadDefaultTopicIcons();
-      loadAnimatedEmojis();
       loadAvailableReactions();
-      loadUserCollectibleStatuses();
-      loadGenericEmojiEffects();
-      loadPremiumGifts();
-      loadTonGifts();
-      loadStarGifts();
-      loadMyUniqueGifts();
-      loadAvailableEffects();
-      loadBirthdayNumbersStickers();
-      loadRestrictedEmojiStickers();
-      loadQuickReplies();
-      loadTimezones();
-      loadAiComposeTones();
-      loadActiveGiftAuctions();
+      onFullyIdle(() => {
+        loadAllStories();
+        loadAllHiddenStories();
+        loadPromoData();
+        loadContentSettings();
+        loadRecentReactions();
+        loadDefaultTagReactions();
+        loadAttachBots();
+        loadNotificationExceptions();
+        loadTopPeers({ category: 'botsInline' });
+        loadTopReactions();
+        loadStarStatus();
+        loadEmojiKeywords({ language: BASE_EMOJI_KEYWORD_LANG });
+        loadFeaturedEmojiStickers();
+        loadSavedReactionTags();
+        loadTopPeers({ category: 'botsApp' });
+        loadTopPeers({ category: 'botsGuestChat' });
+        loadPaidReactionPrivacy();
+        loadDefaultTopicIcons();
+        loadAnimatedEmojis();
+        loadUserCollectibleStatuses();
+        loadGenericEmojiEffects();
+        loadPremiumGifts();
+        loadTonGifts();
+        loadStarGifts();
+        loadMyUniqueGifts();
+        loadAvailableEffects();
+        loadBirthdayNumbersStickers();
+        loadRestrictedEmojiStickers();
+        loadQuickReplies();
+        loadTimezones();
+        loadAiComposeTones();
+        loadActiveGiftAuctions();
+      });
     }
   }, [isMasterTab, isSynced, isAppConfigLoaded, isAccountFrozen]);
 
@@ -538,6 +557,10 @@ const Main = ({
     !noRightColumnAnimation && backgroundStyles.withTransition,
   );
 
+  const feedStrings = getChannelFeedStrings(lang.code);
+  const feed = useChannelFeedNavigation(currentUserId, isScreenLocked || !isNewsAvailable, feedStrings.access);
+  const feedView = feed.activeState?.view;
+
   const className = buildClassName(
     willAnimateLeftColumnRef.current && 'left-column-animating',
     willAnimateRightColumnRef.current && 'right-column-animating',
@@ -545,6 +568,8 @@ const Main = ({
     shouldSkipHistoryAnimations && 'history-animation-disabled',
     isFullscreen && 'is-fullscreen',
     isFoldersSidebarShown && 'folders-sidebar-visible',
+    feedView === 'feed' && 'telegram-feed-reading',
+    feedView === 'post' && 'telegram-feed-post',
   );
 
   const handleBlur = useLastCallback(() => {
@@ -606,14 +631,48 @@ const Main = ({
       {IS_TAURI && (
         <div className="tauri-drag-region" data-tauri-drag-region />
       )}
-      <FoldersSidebar isMobile={isMobile} isActive={isFoldersSidebarShown} />
-      <LeftColumn ref={leftColumnRef} isFoldersSidebarShown={isFoldersSidebarShown} />
+      <ChannelFeedEntryContext.Provider
+        value={currentUserId && isNewsAvailable && !isScreenLocked ? feed.openFeed : undefined}
+      >
+        <FoldersSidebar isMobile={isMobile} isActive={isFoldersSidebarShown} />
+        <LeftColumn ref={leftColumnRef} isFoldersSidebarShown={isFoldersSidebarShown} />
+      </ChannelFeedEntryContext.Provider>
       <MiddleColumn
+        newsAccountId={feedView === 'post' ? currentUserId : undefined}
         leftColumnRef={leftColumnRef}
         isMobile={isMobile}
         onPlayerPaneStateChange={handlePlayerPaneStateChange}
       />
       <RightColumn isMobile={isMobile} />
+      {feed.activeState && (
+        <ChannelFeedScreen
+          key={feed.activeState.accountId}
+          accountId={feed.activeState.accountId}
+          api={CHANNEL_FEED_API}
+          canReadChat={canReadChannelFeedChat}
+          canReadMessage={canReadChannelFeedMessage}
+          isOnline={telegramConnection === 'connectionStateReady'}
+          connectionError={telegramConnection === 'connectionStateApiIdRejected'
+            ? lang('RelayTelegramApiIdRejected') : undefined}
+          isVisible={feedView === 'feed'}
+          shouldResetTab={!feed.activeState.returnPostKey}
+          returnPostKey={feed.activeState.returnPostKey}
+          onPost={feed.openPost}
+          onClose={feed.closeFeed}
+        />
+      )}
+      {feedView === 'post' && (
+        <div className={feedStyles.returnBar}>
+          <button
+            type="button"
+            id={CHANNEL_FEED_RETURN_ID}
+            className={feedStyles.control}
+            onClick={feed.returnToFeed}
+          >
+            {feedStrings.toFeed}
+          </button>
+        </div>
+      )}
       <MediaViewer isOpen={isMediaViewerOpen} />
       <StoryViewer isOpen={isStoryViewerOpen} />
       <ForwardRecipientPicker isOpen={isForwardModalOpen} />
@@ -621,6 +680,12 @@ const Main = ({
       <Dialogs />
       <AudioPlayer noUi />
       <ModalContainer />
+      {IS_TAURI && currentUserId && !isScreenLocked && (
+        <>
+          <BotManagement key={`bots-${currentUserId}`} accountId={currentUserId} />
+          <StickerStudio key={`stickers-${currentUserId}`} accountId={currentUserId} />
+        </>
+      )}
       <HistoryCalendar isOpen={isHistoryCalendarOpen} />
       <StickerSetModal
         isOpen={Boolean(openedStickerSetShortName)}
@@ -714,6 +779,10 @@ export default memo(withGlobal<OwnProps>(
 
     return {
       currentUserId,
+      isScreenLocked: global.passcode?.isScreenLocked,
+      telegramConnection: global.connectionState,
+      isNewsAvailable: global.appConfig.newsFeed === 'premium'
+        ? Boolean(selectIsCurrentUserPremium(global)) : global.appConfig.newsFeed !== 'disabled',
       isLeftColumnOpen: isLeftColumnShown,
       isMiddleColumnOpen: Boolean(chatId),
       isRightColumnOpen: selectIsRightColumnShown(global, isMobile),

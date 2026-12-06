@@ -20,6 +20,7 @@ import {
 import { buildApiDisallowedGiftsSettings } from './gifts';
 import { omitVirtualClassFields } from './helpers';
 import { buildApiAudioFromDocument } from './media';
+import { buildApiWallpaper } from './misc';
 import {
   buildApiBotVerification,
   buildApiEmojiStatus,
@@ -40,7 +41,7 @@ export function buildApiUserFullInfo(mtpUserFull: GramJs.users.UserFull): ApiUse
       botCanManageEmojiStatus, settings, sendPaidMessagesStars, displayGiftsButton, disallowedGifts,
       starsRating, starsMyPendingRating, starsMyPendingRatingDate, mainTab, savedMusic, note,
       noforwardsMyEnabled, noforwardsPeerEnabled, unofficialSecurityRisk, privateForwardName,
-      ttlPeriod,
+      ttlPeriod, wallpaper, wallpaperOverridden,
     },
     users,
   } = mtpUserFull;
@@ -87,6 +88,8 @@ export function buildApiUserFullInfo(mtpUserFull: GramJs.users.UserFull): ApiUse
     noForwardsMyEnabled: noforwardsMyEnabled,
     noForwardsPeerEnabled: noforwardsPeerEnabled,
     isUnofficialSecurityRisk: unofficialSecurityRisk,
+    wallpaper: wallpaper && buildApiWallpaper(wallpaper),
+    isWallpaperOverridden: wallpaperOverridden,
   };
 }
 

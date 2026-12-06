@@ -912,7 +912,7 @@ addActionHandler('openChatLanguageModal', (global, actions, payload): ActionRetu
 
   const activeLanguage = messageId
     ? selectRequestedMessageTranslationLanguage(global, chatId, messageId, tabId)
-    : selectRequestedChatTranslationLanguage(global, chatId, tabId);
+    : selectRequestedChatTranslationLanguage(global, chatId);
 
   return updateTabState(global, {
     chatLanguageModal: { chatId, messageId, activeLanguage },

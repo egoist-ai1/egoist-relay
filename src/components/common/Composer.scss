@@ -592,6 +592,42 @@
   }
 }
 
+:is(.theme-variant-lagom-dark, .theme-variant-lagom-light) body.is-windows #MiddleColumn .Composer.is-chat-composer {
+  --composer-control-radius: var(--radius-md);
+  --color-composer-button: var(--color-message-meta-own);
+
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+
+  .composer-wrapper {
+    padding-inline: var(--composer-pill-padding);
+    border: 0.0625rem solid var(--color-borders-input);
+    border-radius: var(--radius-md);
+    background-color: var(--color-background-secondary);
+
+    &:focus-within {
+      border-color: var(--color-message-meta-own);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .composer-wrapper:focus-within {
+      border-color: Highlight;
+    }
+
+    > .Button.main-button {
+      outline: 0.0625rem solid ButtonText;
+      outline-offset: -0.0625rem;
+
+      &:focus-visible {
+        outline: 0.125rem solid Highlight;
+        outline-offset: -0.125rem;
+      }
+    }
+  }
+}
+
 .Composer.is-story-composer {
   --base-height: var(--composer-main-button-height);
 

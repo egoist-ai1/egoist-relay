@@ -28,7 +28,6 @@ import {
 import { selectWebPageFromMessage } from '../../global/selectors';
 import { selectMessageMediaDuration } from '../../global/selectors/media';
 import { makeTrackId } from '../../util/audioPlayer';
-import { IS_TAURI } from '../../util/browser/globalEnvironment';
 import buildClassName from '../../util/buildClassName';
 import { captureEvents } from '../../util/captureEvents';
 import { formatMediaDateTime, formatMediaDuration, formatPastTimeShort } from '../../util/dates/oldDateFormat';
@@ -129,7 +128,7 @@ const Audio = ({
   contextActions,
 }: OwnProps & StateProps) => {
   const {
-    cancelMediaDownload, downloadMedia, transcribeAudio, cancelAudioTranscription, openOneTimeMediaModal,
+    cancelMediaDownload, downloadMedia, transcribeAudio, openOneTimeMediaModal,
   } = getActions();
 
   const {
@@ -311,11 +310,8 @@ const Audio = ({
   });
 
   const handleTranscribe = useLastCallback(() => {
+    onHideTranscription?.(false);
     transcribeAudio({ chatId: message.chatId, messageId: message.id });
-  });
-
-  const handleCancelTranscription = useLastCallback(() => {
-    cancelAudioTranscription({ chatId: message.chatId, messageId: message.id });
   });
 
   useEffect(() => {
@@ -513,9 +509,7 @@ const Audio = ({
           mediaSource,
           seekerRef,
           waveformCanvasRef,
-          isTranscribing && IS_TAURI ? lang('RelayTranscribeCancel')
-            : isTranscriptionError ? lang('RelayRetry')
-              : IS_TAURI ? lang('RelayTranscribe') : lang('PremiumPreviewVoiceToText'),
+          isTranscriptionError ? lang('RelayRetry') : lang('RelayTelegramTranscribe'),
           hasTtl ? reversePlayProgress : playProgress,
           isMediaUnread,
           isTranscribing,
@@ -523,7 +517,6 @@ const Audio = ({
           isTranscribed,
           isTranscriptionError,
           canTranscribe ? handleTranscribe : undefined,
-          IS_TAURI ? handleCancelTranscription : undefined,
           onHideTranscription,
           origin,
         )
@@ -644,7 +637,6 @@ function renderVoice(
   isTranscribed?: boolean,
   isTranscriptionError?: boolean,
   onClickTranscribe?: VoidFunction,
-  onCancelTranscription?: VoidFunction,
   onHideTranscription?: (isHidden: boolean) => void,
   origin?: AudioOrigin,
 ) {
@@ -668,9 +660,8 @@ function renderVoice(
               (isTranscribed || isTranscriptionError) && !isTranscriptionHidden && 'is-expanded',
             )}
             onClick={() => {
-              if (isTranscribing) {
-                onCancelTranscription?.();
-              } else if (isTranscriptionError) {
+              if (isTranscribing && !isTranscribed) return;
+              if (isTranscriptionError) {
                 onClickTranscribe();
               } else if (isTranscribed && onHideTranscription) {
                 onHideTranscription(!isTranscriptionHidden);
@@ -679,6 +670,7 @@ function renderVoice(
               }
             }}
             ariaLabel={transcriptionLabel}
+            disabled={isTranscribing && !isTranscribed}
           >
             {(isTranscribed || isTranscriptionError) ? (
               <svg
@@ -706,7 +698,7 @@ function renderVoice(
                 strokeLinejoin="round"
                 className="transcribe-pulsing-icon"
               >
-                <path d="M6 6l12 12M18 6L6 18" />
+                <path d="M5 12h1m5 0h1m5 0h1" />
               </svg>
             ) : (
               <svg

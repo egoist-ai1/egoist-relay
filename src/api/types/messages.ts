@@ -138,6 +138,7 @@ export interface ApiVideo {
   waveform?: number[];
   timestamp?: number;
   altVideos?: ApiVideo[];
+  videoCover?: ApiPhoto;
   storyboardInfo?: StoryboardInfo;
 }
 
@@ -1137,7 +1138,10 @@ export type ApiReplyKeyboard = {
 
 export type ApiTranscription = {
   text: string;
+  userId?: string;
+  requestId?: string;
   isPending?: boolean;
+  isFailed?: boolean;
   transcriptionId: string;
 };
 

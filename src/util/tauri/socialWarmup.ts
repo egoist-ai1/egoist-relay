@@ -12,6 +12,8 @@ export interface SocialWarmupOptions {
   isCommandEnabled?: (command: string) => boolean;
   isTelegramReady: () => boolean;
   subscribeState: (refresh: () => void) => () => void;
+  /** Разрешает тихий прогрев видимого окна X/Instagram без ожидания фокуса. */
+  allowBackground?: boolean;
   run: (command: string) => Promise<unknown>;
   onError?: (error: unknown) => void;
 }
@@ -19,7 +21,7 @@ export interface SocialWarmupOptions {
 /** Прогревает окна только после готовности Telegram и паузы ввода в активном окне */
 export function startSocialWarmup(options: SocialWarmupOptions) {
   const {
-    commands, isEnabled, isCommandEnabled, isTelegramReady, subscribeState, run, onError,
+    commands, isEnabled, isCommandEnabled, isTelegramReady, subscribeState, allowBackground = false, run, onError,
   } = options;
   const remainingCommands = new Set(commands);
   let isCancelled = false;
@@ -38,7 +40,8 @@ export function startSocialWarmup(options: SocialWarmupOptions) {
 
   function refresh() {
     if (isCancelled || !remainingCommands.size) return;
-    const command = isEnabled() && !document.hidden && document.hasFocus() && isTelegramReady()
+    const isWindowEligible = !document.hidden && (allowBackground || document.hasFocus());
+    const command = isEnabled() && isWindowEligible && isTelegramReady()
       ? commands.find((name) => remainingCommands.has(name) && (isCommandEnabled?.(name) ?? true))
       : undefined;
     if (!command) {

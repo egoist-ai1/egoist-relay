@@ -3,7 +3,7 @@ import { resolve, join, isAbsolute, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-export const RESEARCH_VERSION = '1.1.0';
+export const RESEARCH_VERSION = '1.2.0';
 export const MAX_FRAME_BYTES = 262144;
 // Флаги запуска демона. Малое молодое поколение V8 удерживает память демона в пределах ~170 МиБ на 500 тыс. записей
 // (по умолчанию куча раздувается до 140 МиБ и RSS выходит за 280 МиБ) и ускоряет приём; измерено scripts/bench-orchestrator.mjs.
@@ -61,7 +61,7 @@ export async function readResearchConfig(env = process.env) {
 
 export async function researchSourceHash() {
   const hash = createHash('sha256');
-  for (const name of ['config.mjs', 'client.mjs', 'daemon.mjs', 'ipc.mjs', 'mcp.mjs', 'broker.mjs', 'job-store.mjs', 'bridge-client.mjs', 'bridge-provider.mjs', 'bridge-start.mjs', 'transcribe-media.mjs', 'local-index.mjs', 'export-format.mjs', 'orch-core.mjs', 'clock.mjs', 'policy.mjs', 'audit.mjs', 'raw-archive.mjs', 'normalize-item.mjs', 'orch-store.mjs', 'governor.mjs', 'source-input.mjs', 'scheduler.mjs', 'orchestrator.mjs', 'records-query.mjs', 'step-provider.mjs', 'bridge-features.mjs', 'media-resume.mjs', 'private-peer.mjs', 'lookup.mjs', 'tools.mjs', 'schema.mjs']) {
+  for (const name of ['config.mjs', 'client.mjs', 'daemon.mjs', 'ipc.mjs', 'mcp.mjs', 'broker.mjs', 'job-store.mjs', 'bridge-client.mjs', 'bridge-provider.mjs', 'bridge-start.mjs', 'local-index.mjs', 'export-format.mjs', 'orch-core.mjs', 'clock.mjs', 'policy.mjs', 'audit.mjs', 'raw-archive.mjs', 'normalize-item.mjs', 'orch-store.mjs', 'governor.mjs', 'source-input.mjs', 'scheduler.mjs', 'orchestrator.mjs', 'records-query.mjs', 'step-provider.mjs', 'bridge-features.mjs', 'media-resume.mjs', 'private-peer.mjs', 'lookup.mjs', 'sticker-pack.mjs', 'tools.mjs', 'schema.mjs']) {
     hash.update(name).update(await readFile(new URL(name, import.meta.url)));
   }
   return hash.digest('hex');

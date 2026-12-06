@@ -75,6 +75,8 @@ import {
   isReplyToMessage,
   isSystemBot,
 } from '../../../global/helpers';
+import { getTranscribableMedia } from '../../../global/helpers/audioTranscription';
+import { getAudioTranscription } from '../../../global/helpers/messages';
 import { getPeerFullTitle, getPeerTitle } from '../../../global/helpers/peers';
 import { getEphemeralReplyInfo, getMessageReplyInfo, getStoryReplyInfo } from '../../../global/helpers/replies';
 import {
@@ -164,7 +166,6 @@ import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
 import useOldLang from '../../../hooks/useOldLang';
 import usePeerColor from '../../../hooks/usePeerColor';
-import usePreviousDeprecated from '../../../hooks/usePreviousDeprecated';
 import useShowTransition from '../../../hooks/useShowTransition';
 import useTextLanguage from '../../../hooks/useTextLanguage';
 import useDetectChatLanguage from './hooks/useDetectChatLanguage';
@@ -291,7 +292,6 @@ type StateProps = {
   noFocusHighlight?: boolean;
   scrollTargetPosition?: ScrollTargetPosition;
   isResizingContainer?: boolean;
-  currentUser?: ApiUser;
   chat?: ApiChat;
   canPost?: boolean;
   isForwarding?: boolean;
@@ -328,6 +328,7 @@ type StateProps = {
   hasUnreadReaction?: boolean;
   hasUnreadPollVote?: boolean;
   isTranscribing?: boolean;
+  isTranscriptionError?: boolean;
   transcribedText?: string;
   isPremium: boolean;
   senderChatMember?: ApiChatMember;
@@ -398,6 +399,7 @@ const Message = ({
   isFirstInDocumentGroup,
   isLastInDocumentGroup,
   isTranscribing,
+  isTranscriptionError,
   transcribedText,
   isLastInList,
   theme,
@@ -505,7 +507,6 @@ const Message = ({
   observeIntersectionForPlaying,
   isMessageListActive,
   isQuickPreview,
-  currentUser,
   onMessageUnmount,
 }: OwnProps & StateProps) => {
   const {
@@ -571,7 +572,7 @@ const Message = ({
   const oldLang = useOldLang();
   const lang = useLang();
   const {
-    id: messageId, chatId, forwardInfo, viaBotId, guestChatViaId, isTranscriptionError, factCheck,
+    id: messageId, chatId, forwardInfo, viaBotId, guestChatViaId, factCheck,
     isTypingDraft, previousLocalId, fromRank,
   } = message;
 
@@ -943,7 +944,7 @@ const Message = ({
   );
   useDetectChatLanguage(message, detectedLanguage, !shouldDetectChatLanguage, getIsMessageListReady);
 
-  const shouldTranslate = isMessageTranslatable(message, !requestedChatTranslationLanguage);
+  const shouldTranslate = textMessage && isMessageTranslatable(textMessage, !requestedChatTranslationLanguage);
 
   const isManualMessageTranslation = !requestedChatTranslationLanguage && requestedTranslationLanguage;
   const parsedManualTranslation = isManualMessageTranslation
@@ -951,21 +952,18 @@ const Message = ({
   const translationLanguageForHook = parsedManualTranslation?.languageCode || requestedChatTranslationLanguage;
   const translationToneForHook = parsedManualTranslation?.tone || requestedTranslationTone;
 
-  const { isPending: isTranslationPending, translatedText } = useMessageTranslation(
-    chatTranslations, chatId, shouldTranslate ? messageId : undefined, translationLanguageForHook,
-    translationToneForHook,
+  const { isPending: isTranslationPending, translatedText: currentTranslatedText } = useMessageTranslation(
+    chatTranslations, chatId, shouldTranslate ? textMessage.id : undefined, translationLanguageForHook,
+    translationToneForHook, isConnected,
   );
   const isSummaryPending = Boolean(summary?.isPending);
   const isNewTextPending = isTranslationPending || isSummaryPending;
-  const previousTranslatedText = usePreviousDeprecated(translatedText, Boolean(shouldTranslate));
 
   useEffectWithPrevDeps(([prevIsShowingSummary]) => {
     if (summary?.text || (prevIsShowingSummary && !isShowingSummary)) {
       handleFocusSelf();
     }
   }, [isShowingSummary, summary?.text]);
-
-  const currentTranslatedText = translatedText || previousTranslatedText;
 
   const phoneCall = action?.type === 'phoneCall' ? action : undefined;
 
@@ -1203,8 +1201,7 @@ const Message = ({
       );
     }
 
-    const forcedText = (isShowingSummary && summary?.text)
-      || (requestedTranslationLanguage ? currentTranslatedText : undefined);
+    const forcedText = (isShowingSummary && summary?.text) || currentTranslatedText;
     return (
       <MessageText
         messageOrStory={textMessage}
@@ -1383,6 +1380,7 @@ const Message = ({
                 isMediaNsfw={isReplyMediaNsfw}
                 requestedChatTranslationLanguage={requestedChatTranslationLanguage}
                 requestedChatTranslationTone={requestedTranslationTone}
+                isConnected={isConnected}
                 observeIntersectionForLoading={observeIntersectionForLoading}
                 observeIntersectionForPlaying={observeIntersectionForPlaying}
                 onClick={message.isEphemeral ? undefined : handleReplyClick}
@@ -2038,7 +2036,6 @@ const Message = ({
 
   const shouldShowMessageAvatar = !isChannelPost && (!isChannel || isChatWithUser);
   const shouldRenderIncomingAvatar = shouldShowMessageAvatar && !isOwn && !isInDocumentGroupNotLast;
-  const shouldRenderOwnAvatar = shouldShowMessageAvatar && isOwn && !isInDocumentGroupNotLast;
   const contextMedia = contextMenuTarget?.closest<HTMLElement>('[data-message-media-type]');
   const contextMediaType = contextMedia?.dataset.messageMediaType;
   const contextMediaMessage = contextMedia && (
@@ -2210,13 +2207,6 @@ const Message = ({
           />
         )}
       </div>
-      {shouldRenderOwnAvatar && (
-        <Avatar
-          size="small"
-          peer={currentUser || sender}
-          className="message-avatar message-avatar-own"
-        />
-      )}
       {contextMenuAnchor && (
         <ContextMenuContainer
           isOpen={isContextMenuOpen}
@@ -2273,7 +2263,7 @@ export default memo(withGlobal<OwnProps>(
       isLastInDocumentGroup, isFirstInGroup, shouldIgnoreSendFocus,
     } = ownProps;
     const {
-      id, chatId, viaBotId, guestChatViaId, isOutgoing, forwardInfo, transcriptionId, isPinned,
+      id, chatId, viaBotId, guestChatViaId, isOutgoing, forwardInfo, isPinned,
       viaBusinessBotId, effectId, paidMessageStars,
     } = message;
 
@@ -2394,8 +2384,10 @@ export default memo(withGlobal<OwnProps>(
     const requestedChatTranslationLanguage = selectRequestedChatTranslationLanguage(global, chatId);
     const requestedTranslationTone = selectRequestedChatTranslationTone(global, chatId);
 
-    const areTranslationsEnabled = IS_TRANSLATION_SUPPORTED && (global.settings.byKey.canTranslate ?? true)
-      && !requestedChatTranslationLanguage; // Stop separate language detection if chat translation is requested
+    const shouldDetectChannelLanguage = chat?.hasAutoTranslation && !chat.detectedLanguage;
+    const areTranslationsEnabled = IS_TRANSLATION_SUPPORTED && (
+      shouldDetectChannelLanguage || ((global.settings.byKey.canTranslate ?? true) && !requestedChatTranslationLanguage)
+    );
 
     const isConnected = global.connectionState === 'connectionStateReady';
 
@@ -2405,10 +2397,8 @@ export default memo(withGlobal<OwnProps>(
     const senderBoosts = sender && selectIsChatWithSelf(global, sender.id)
       ? (boostsApplied ?? message.senderBoosts) : message.senderBoosts;
 
-    const chatLevel = chat?.boostLevel || 0;
-    const transcribeMinLevel = global.appConfig.groupTranscribeLevelMin;
-    const canTranscribeVoice = !message.isEphemeral
-      && (IS_TAURI || isPremium || Boolean(transcribeMinLevel && chatLevel >= transcribeMinLevel));
+    const transcription = getAudioTranscription(global, message);
+    const canTranscribeVoice = messageListType !== 'scheduled' && Boolean(getTranscribableMedia(message));
 
     const viaBusinessBot = viaBusinessBotId ? selectUser(global, viaBusinessBotId) : undefined;
 
@@ -2428,12 +2418,10 @@ export default memo(withGlobal<OwnProps>(
 
     const summary = selectMessageSummary(global, chatId, message.id, requestedTranslationLanguage);
     const canPost = chat ? getCanPostInChat(chat, messageTopic) : true;
-    const currentUser = global.currentUserId ? selectUser(global, global.currentUserId) : undefined;
     const allowedAttachmentOptions = getAllowedAttachmentOptions(chat, chatFullInfo, isChatWithBot);
 
     return {
       theme: selectTheme(global),
-      currentUser,
       chat,
       canPost,
       forceSenderName,
@@ -2494,8 +2482,9 @@ export default memo(withGlobal<OwnProps>(
       activeEmojiInteractions,
       hasUnreadReaction,
       hasUnreadPollVote,
-      isTranscribing: transcriptionId !== undefined && global.transcriptions[transcriptionId]?.isPending,
-      transcribedText: transcriptionId !== undefined ? global.transcriptions[transcriptionId]?.text : undefined,
+      isTranscribing: transcription?.isPending,
+      isTranscriptionError: Boolean(transcription && message.isTranscriptionError),
+      transcribedText: transcription?.text,
       isPremium,
       senderChatMember,
       messageTopic,

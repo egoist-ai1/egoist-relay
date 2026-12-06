@@ -36,7 +36,7 @@ type ServiceDef = {
   loadingKey?: RegularLangKey;
   errorKey?: RegularLangKey;
   authKey?: RegularLangKey;
-  icon: TeactNode;
+  icon: (className: string) => TeactNode;
 };
 
 const SERVICES: ServiceDef[] = [
@@ -45,8 +45,8 @@ const SERVICES: ServiceDef[] = [
     service: 'main',
     titleKey: 'RelayTelegramTitle',
     switchKey: 'RelaySwitchTelegram',
-    icon: (
-      <svg viewBox="18 32 76 64" className={styles.serviceSvg} aria-hidden="true" focusable="false">
+    icon: (className) => (
+      <svg viewBox="18 32 76 64" className={className} aria-hidden="true" focusable="false">
         <path
           d="M23.775 58.77a3278.85 3278.85 0 0 1 39.27-16.223c18.698-7.454 21.3-8.542 23.828-8.58a4.995 4.995 0 0 1 2.977 1.103c1.058.9 1.38 1.47 1.47 1.972.083.503.075 2.07-.015 2.963-1.013 10.207-4.86 33.78-7.088 45.225-.945 4.837-2.805 6.457-4.605 6.615-3.907.345-6.877-2.475-10.664-4.86-5.925-3.728-7.905-5.1-13.65-8.737-6.653-4.2-3.916-5.663-.128-9.436.99-.982 17.415-15.974 17.662-17.34.21-1.2.286-1.357-.254-1.897-.548-.54-1.2-.473-1.62-.383-.6.128-9.645 5.85-27.15 17.176-2.685 1.777-5.115 2.64-7.298 2.595-2.4-.053-7.027-1.305-10.462-2.378-4.223-1.32-7.575-2.01-7.275-4.245.15-1.163 1.814-2.355 5.002-3.57Z"
           fill="currentColor"
@@ -62,8 +62,8 @@ const SERVICES: ServiceDef[] = [
     loadingKey: 'RelayXLoadingTitle',
     errorKey: 'RelayXErrorTitle',
     authKey: 'RelayXDirectLoginTitle',
-    icon: (
-      <svg viewBox="0 0 24 24" className={styles.serviceSvg} fill="currentColor" aria-hidden="true" focusable="false">
+    icon: (className) => (
+      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true" focusable="false">
         <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
       </svg>
     ),
@@ -76,10 +76,10 @@ const SERVICES: ServiceDef[] = [
     loadingKey: 'RelayInstagramLoadingTitle',
     errorKey: 'RelayInstagramErrorTitle',
     authKey: 'RelayInstagramDirectLoginTitle',
-    icon: (
+    icon: (className) => (
       <svg
         viewBox="0 0 24 24"
-        className={styles.serviceSvg}
+        className={className}
         fill="none"
         stroke="currentColor"
         stroke-width="2"
@@ -95,6 +95,10 @@ const SERVICES: ServiceDef[] = [
     ),
   },
 ];
+
+export function ServiceIcon({ app, className }: { app: AppId; className: string }) {
+  return SERVICES.find(({ id }) => id === app)!.icon(className);
+}
 
 type Indicator = 'loading' | 'error' | 'auth' | 'sleep' | undefined;
 
@@ -184,7 +188,7 @@ const AppSidebar = ({
               data-relay-indicator={indicator}
             >
               <span className={styles.serviceIcon}>
-                {def.icon}
+                {def.icon(styles.serviceSvg)}
                 {indicator && (
                   <span
                     className={buildClassName(

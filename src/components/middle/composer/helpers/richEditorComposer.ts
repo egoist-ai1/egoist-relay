@@ -22,6 +22,14 @@ export function hasEditorCollapsedSelection(editor?: Editor) {
   return Boolean(editor?.state.selection.empty);
 }
 
+export function appendEditorText(editor: Editor | undefined, text: string) {
+  if (!editor || editor.isDestroyed) return false;
+  const content = [{ type: 'text', text }];
+  return editor.isEmpty
+    ? editor.chain().focus('end').insertContent(content).run()
+    : editor.chain().insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content }).focus('end').run();
+}
+
 export function insertEditorContent(
   editor: Editor | undefined,
   content: RichEditorInsertContent | RichEditorInsertContent[],

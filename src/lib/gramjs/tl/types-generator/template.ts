@@ -199,7 +199,7 @@ namespace Api {
   }
 
   class Request<Args, Response> extends VirtualClass<Args> {
-    static readResult(reader: Reader): Uint8Array<ArrayBuffer>;
+    readResult(reader: Reader): Response;
 
     __response: Response;
   }

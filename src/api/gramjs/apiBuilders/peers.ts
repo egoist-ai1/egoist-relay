@@ -111,6 +111,8 @@ export function buildApiPeerProfileColors(wrapper: GramJs.help.TypePeerColors): 
   return buildCollectionByCallback(wrapper.colors, (color) => {
     return [color.colorId, {
       isHidden: color.hidden,
+      channelMinLevel: color.channelMinLevel ?? 0,
+      groupMinLevel: color.groupMinLevel ?? 0,
       colors: color.colors instanceof GramJs.help.PeerColorProfileSet
         ? buildApiPeerProfileColorSet(color.colors) : undefined,
       darkColors: color.darkColors instanceof GramJs.help.PeerColorProfileSet
@@ -157,10 +159,11 @@ export function buildAvatarPhotoId(photo: GramJs.TypeUserProfilePhoto | GramJs.T
 }
 
 export function buildApiBotVerification(botVerification: GramJs.BotVerification): ApiBotVerification {
+  const { description } = botVerification;
   return {
     botId: buildApiPeerId(botVerification.botId, 'user'),
     iconId: botVerification.icon.toString(),
-    description: botVerification.description,
+    description: typeof description === 'string' ? description : description.text,
   };
 }
 

@@ -1,10 +1,11 @@
 import { Api as GramJs } from '../../../lib/gramjs';
 
 import type {
-  ApiAudio, ApiPeer, ApiPhoto, ApiProfileTab, ApiReportReason,
+  ApiAudio, ApiPeer, ApiPhoto, ApiProfileTab, ApiReportReason, ApiUser,
 } from '../../types';
 
 import { buildApiChatLink } from '../apiBuilders/misc';
+import { buildApiUser } from '../apiBuilders/users';
 import {
   buildInputDocument,
   buildInputPeer,
@@ -161,4 +162,30 @@ export function saveMusic({ audio, shouldRemove }: { audio: ApiAudio; shouldRemo
   }), {
     shouldReturnTrue: true,
   });
+}
+
+export async function updateAccountColor({
+  forProfile,
+  colorId,
+  backgroundEmojiId,
+}: {
+  forProfile?: boolean;
+  colorId?: number;
+  backgroundEmojiId?: string;
+}): Promise<{ user?: ApiUser }> {
+  const hasColor = colorId !== undefined || Boolean(backgroundEmojiId);
+  const result = await invokeRequest(new GramJs.account.UpdateColor({
+    forProfile: forProfile || undefined,
+    color: hasColor ? new GramJs.PeerColor({
+      color: colorId,
+      backgroundEmojiId: backgroundEmojiId ? BigInt(backgroundEmojiId) : undefined,
+    }) : undefined,
+  }));
+  if (!result) return {};
+
+  const users = await invokeRequest(new GramJs.users.GetUsers({
+    id: [new GramJs.InputUserSelf()],
+  }));
+  const self = users?.find((peer): peer is GramJs.User => peer instanceof GramJs.User && Boolean(peer.self));
+  return { user: self ? buildApiUser(self) : undefined };
 }

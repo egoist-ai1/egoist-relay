@@ -38,6 +38,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "beresta-setup"
+version = "1.13.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "tao",
+ "tauri-winres",
+ "windows-sys 0.61.2",
+ "wry",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -401,18 +413,6 @@ name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
-
-[[package]]
-name = "beresta-setup"
-version = "1.11.11"
-dependencies = [
- "serde_json",
- "sha2",
- "tao",
- "tauri-winres",
- "windows-sys 0.61.2",
- "wry",
-]
 
 [[package]]
 name = "embed-resource"

@@ -117,5 +117,24 @@ export default {
   "RelayNoticeHistoryCount": "Уведомлений: {count}",
   "RelayNoticeHistoryOpenService": "Открыть {service}",
   "RelayOperationDetails": "Подробности",
-  "RelayOperationHideDetails": "Скрыть подробности"
+  "RelayOperationHideDetails": "Скрыть подробности",
+  "AccDescrMoreOptions": "Другие действия",
+  "AttachPhoto": "Фото",
+  "AttachVideo": "Видео",
+  "Loading": "Загрузка…",
+  "LeaveAComment": "Оставить комментарий",
+  "CommentsCount": {
+    "one": "{count} комментарий",
+    "few": "{count} комментария",
+    "many": "{count} комментариев",
+    "other": "{count} комментария"
+  },
+  "ChannelStatsViewsCount": {
+    "one": "{count} просмотр",
+    "few": "{count} просмотра",
+    "many": "{count} просмотров",
+    "other": "{count} просмотра"
+  },
+  "CopyLink": "Копировать ссылку",
+  "Forward": "Переслать"
 } as Record<LangKey, LangPackStringValue>;

@@ -18,8 +18,8 @@ import { ORCHESTRATION_CONTRACT, createAccountAlias, OrchError, fail, isId, isOb
 import { RESEARCH_VERSION } from './config.mjs';
 import { LOOKUPS, parseLookup, projectLookupRecord } from './lookup.mjs';
 
-const STAGES = ['source_info', 'posts', 'comments', 'reactions', 'members', 'media_meta', 'media_files', 'transcripts'];
-const NOT_IMPLEMENTED = { comments: 'stage_not_implemented', reactions: 'stage_not_implemented', media_files: 'stage_not_implemented', transcripts: 'stage_not_implemented', members: 'disabled_by_policy' };
+const STAGES = ['source_info', 'posts', 'comments', 'reactions', 'members', 'media_meta', 'media_files'];
+const NOT_IMPLEMENTED = { comments: 'stage_not_implemented', reactions: 'stage_not_implemented', media_files: 'stage_not_implemented', members: 'disabled_by_policy' };
 const TERMINAL = new Set(['completed', 'completed_with_gaps', 'failed', 'cancelled']);
 const PRIORITY = { low: 0, normal: 1, high: 2 };
 const LEGACY_IMPORT_OPERATIONS = new Set(['channel_history', 'chat_export', 'profile', 'chat_info']);
@@ -88,28 +88,32 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
   const sourceIdOf = (source, accountRef) => 'src_' + sha256(stable([source.provider, source.canonical, aliasOf(accountRef)])).slice(0, 16);
   const legacySourceIdOf = source => 'src_' + sha256(`${source.provider}\u0000${source.canonical}`).slice(0, 16);
 
-  async function providerState(provider) {
+  async function providerState(provider, { force = true } = {}) {
     let timer;
     try {
-      return await Promise.race([providers[provider].status({ force: true }), new Promise(resolve => { timer = setTimeout(() => resolve({ state: 'unavailable', operations: [], reason: 'provider_status_timeout' }), 5000); })]);
+      return await Promise.race([providers[provider].status({ force }), new Promise(resolve => { timer = setTimeout(() => resolve({ state: 'unavailable', operations: [], reason: 'provider_status_timeout' }), 12000); })]);
     } catch { return { state: 'unavailable', operations: [], reason: 'status_failed' }; }
     finally { clearTimeout(timer); }
   }
   const hasIdentity = state => state?.state === 'ready' && typeof state.accountRef === 'string' && state.accountRef && state.accountEpoch !== undefined;
-  const currentStates = async names => new Map(await Promise.all([...new Set(names)].map(async provider => [provider, await providerState(provider)])));
+  const currentStates = async (names, options) => new Map(await Promise.all([...new Set(names)].map(async provider => [provider, await providerState(provider, options)])));
   const jobAccounts = jobId => store.all(`SELECT DISTINCT s.provider, s.account_ref AS accountRef
     FROM tasks t JOIN sources s ON s.source_id=t.source_id WHERE t.job_id=? ORDER BY s.provider`, jobId);
-  async function assertProfileAccess(bindings, legacyArchive = false) {
+  async function assertProfileAccess(bindings, legacyArchive = false, options = {}) {
     assertReadAllowed(getPolicy());
     if (!bindings.length || bindings.every(row => row.accountRef === null)) {
       if (!legacyArchive) fail('ACCESS_DENIED', 'This archive has no verified account binding. Select the legacy archive explicitly.');
       return;
     }
     if (legacyArchive) fail('ACCESS_DENIED', 'The selected job belongs to a bound profile.');
-    const states = await currentStates(bindings.map(row => row.provider));
+    const states = await currentStates(bindings.map(row => row.provider), options);
     assertReadAllowed(getPolicy());
     for (const row of bindings) {
       const active = states.get(row.provider);
+      const transientAllowed = options.allowTransientUnavailable
+        && active && ['unavailable', 'challenge_required', 'rate_limited'].includes(active.state)
+        && (!active.accountRef || active.accountRef === row.accountRef);
+      if (transientAllowed) continue;
       if (!row.accountRef || !hasIdentity(active) || row.accountRef !== active.accountRef) fail('STALE_ACCOUNT', 'The profile bound to this job is not active. Switch to that profile.');
     }
   }
@@ -447,11 +451,11 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
     if (!Number.isSafeInteger(maxSeconds) || maxSeconds < 0 || maxSeconds > 50) fail('INVALID_INPUT', 'wait.maxSeconds must be 0..50.');
     let row = jobRow(params.jobId);
     const bindings = jobAccounts(row.job_id);
-    await assertProfileAccess(bindings, params.legacyArchive === true);
+    await assertProfileAccess(bindings, params.legacyArchive === true, { allowTransientUnavailable: true });
     const baseline = wait.sinceSeq ?? currentSeq(row.job_id);
     if (maxSeconds > 0 && !TERMINAL.has(scheduler.summary(row.job_id)?.state ?? row.state) && currentSeq(row.job_id) <= baseline) {
       await waitForChange(row.job_id, baseline, maxSeconds * 1000, signal);
-      await assertProfileAccess(bindings, params.legacyArchive === true);
+      await assertProfileAccess(bindings, params.legacyArchive === true, { allowTransientUnavailable: true });
     }
     row = jobRow(params.jobId);
     const summary = jobSummary(row);
@@ -556,13 +560,13 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
     if (scope.legacyArchive && scope.accountRef) fail('INVALID_INPUT', 'Legacy archive and a verified profile are separate scopes.');
     return scope;
   };
-  async function authorizeResultScope(input) {
+  async function authorizeResultScope(input, options) {
     const scope = idScope(input);
     const legacy = scope.legacyArchive === true;
     for (const jobId of scope.jobIds ?? []) jobRow(jobId);
     const bindings = (scope.jobIds ?? []).flatMap(jobAccounts);
-    if (scope.jobIds?.length) await assertProfileAccess(bindings, legacy);
-    const states = legacy ? new Map() : await currentStates(scope.providers?.length ? scope.providers : Object.keys(providers));
+    if (scope.jobIds?.length) await assertProfileAccess(bindings, legacy, options);
+    const states = legacy ? new Map() : await currentStates(scope.providers?.length ? scope.providers : Object.keys(providers), options);
     const activeProfiles = [...states].filter(([provider, state]) => hasIdentity(state)
       && (scope.accountRef === undefined || aliasOf(state.accountRef) === scope.accountRef)
       && (!scope.jobIds?.length || bindings.some(row => row.provider === provider && row.accountRef === state.accountRef)))
@@ -570,26 +574,26 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
     if ((scope.accountRef || (scope.jobIds?.length && !legacy)) && !activeProfiles.length) fail('STALE_ACCOUNT', 'No active profile matches the requested scope.');
     return { ...scope, activeProfiles, readPrivateThread: getPolicy().readPrivateThread === true };
   }
-  async function revalidateResultScope(scope) {
-    if (scope.activeProfiles.length) await assertProfileAccess(scope.activeProfiles);
+  async function revalidateResultScope(scope, options) {
+    if (scope.activeProfiles.length) await assertProfileAccess(scope.activeProfiles, false, options);
     assertReadAllowed(getPolicy());
     if (scope.readPrivateThread && !getPolicy().readPrivateThread) fail('POLICY_DENIED', 'The owner revoked access to private threads.');
   }
   async function records(params) {
     assertReadAllowed(getPolicy());
     only(params, ['scope', 'filter', 'query', 'order', 'fields', 'textMaxChars', 'limit', 'maxBytes', 'cursor'], 'records');
-    const scope = await authorizeResultScope(params.scope);
+    const scope = await authorizeResultScope(params.scope, { force: false });
     const result = await queries.records({ ...params, scope });
-    await revalidateResultScope(scope);
+    await revalidateResultScope(scope, { force: false });
     return { ok: true, ...result };
   }
   async function stats(params) {
     assertReadAllowed(getPolicy());
     only(params, ['scope', 'filter', 'query', 'groupBy', 'metrics', 'topTerms', 'limit', 'cursor'], 'stats');
     if (!['hour', 'day', 'week', 'month', 'source', 'author', 'type', 'lang'].includes(params.groupBy)) fail('INVALID_INPUT', 'groupBy is invalid.');
-    const scope = await authorizeResultScope(params.scope);
+    const scope = await authorizeResultScope(params.scope, { force: false });
     const result = queries.stats({ ...params, scope });
-    await revalidateResultScope(scope);
+    await revalidateResultScope(scope, { force: false });
     return { ok: true, ...result };
   }
   async function exportRecords(params) {
@@ -638,53 +642,225 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
    * запрос идёт через затвор платформы и регулятор аккаунта; пауза платформы (FLOOD_WAIT) запоминается регулятором и возвращается
    * как RATE_LIMITED с retryAfterMs — вызов не ждёт и не повторяется сам.
    */
-  async function lookup(params, { signal } = {}) {
-    assertReadAllowed(getPolicy());
-    const request = parseLookup(params, { allowPrivate: getPolicy().readPrivateThread === true });
-    const spec = LOOKUPS[request.kind];
-    const adapter = providers.telegram;
-    if (!adapter || typeof adapter.lookup !== 'function') fail('UNSUPPORTED', 'This build has no Telegram lookup adapter.');
-    const status = await providerState('telegram');
-    if (status.state !== 'ready') fail(PROVIDER_STATE_CODE[status.state] ?? 'UNAVAILABLE', `Telegram is ${status.state}.`);
-    if (adapter.hasFeature?.(request.kind) !== true) fail('UNSUPPORTED', `Relay does not advertise ${request.kind}; update Relay.`);
+  async function runProviderCollect({ provider, cls, actionName, operation, invoke, signal }) {
+    const adapter = providers[provider];
+    if (!adapter || typeof invoke !== 'function') fail('UNSUPPORTED', `This build has no ${provider} ${actionName} adapter.`);
+    const status = await providerState(provider);
+    if (status.state !== 'ready') fail(PROVIDER_STATE_CODE[status.state] ?? 'UNAVAILABLE', `${provider} is ${status.state}.`);
     const accountScope = { accountRef: status.accountRef, accountEpoch: status.accountEpoch };
-    const accountKey = `telegram:${accountScope.accountRef}`;
-    let gate = governor.gate(accountKey, 'telegram', spec.cls);
+    const accountKey = `${provider}:${accountScope.accountRef}`;
+    let gate = governor.gate(accountKey, provider, cls);
     if (!gate.ok && gate.reason === 'pace' && gate.delayMs <= 15000) {
       await clock.sleep(gate.delayMs, signal);
-      gate = governor.gate(accountKey, 'telegram', spec.cls);
+      gate = governor.gate(accountKey, provider, cls);
     }
     if (!gate.ok) fail('RATE_LIMITED', `The account is pacing requests (${gate.reason}).`, { retryAfterMs: gate.delayMs });
-    governor.take(accountKey, 'telegram', spec.cls);
-    audit?.count(accountKey, spec.cls, 'lookup_' + request.kind);
+    governor.take(accountKey, provider, cls);
+    audit?.count(accountKey, cls, actionName);
     let step;
     try {
-      step = await adapter.lookup({ operation: request.kind, channel: request.channel, url: request.url, query: request.query, cursor: request.cursor, limit: request.limit, accountScope, signal });
+      step = await invoke(accountScope);
     } catch (error) {
       if (signal?.aborted) throw error;
       const info = classifyError(error);
       if (info.kind === 'flood') {
         const seconds = floodSecondsOf(error);
         const waitKind = floodWaitKindOf(error);
-        governor.flood(accountKey, 'telegram', waitKind === 'RESOLVE_BUDGET' ? 'resolve' : 'history', seconds, { waitKind });
+        governor.flood(accountKey, provider, waitKind === 'RESOLVE_BUDGET' ? 'resolve' : 'history', seconds, { waitKind });
         fail('RATE_LIMITED', 'The platform asked to slow down.', { retryAfterMs: seconds * 1000 });
       }
       if (info.kind === 'owner') {
-        governor.openUntilOwner(accountKey, 'telegram', spec.cls);
-        audit?.append('awaiting_owner', { provider: 'telegram', code: info.code, via: 'lookup' });
+        governor.openUntilOwner(accountKey, provider, cls);
+        audit?.append('awaiting_owner', { provider, code: info.code, via: actionName });
       }
-      const code = ['INVALID_INPUT', 'INVALID_REQUEST', 'INVALID_CURSOR'].includes(error?.code) ? 'INVALID_INPUT' : error?.code === 'NOT_FOUND' ? 'NOT_FOUND' : error?.code === 'UNSUPPORTED' ? 'UNSUPPORTED' : LOOKUP_CODE_BY_KIND[info.kind] ?? 'ADAPTER_FAILED';
-      fail(code, `The ${request.kind} lookup failed (${code.toLowerCase()}).`);
+      const rawCode = error?.code ?? error?.message;
+      const code = rawCode === 'PREMIUM_REQUIRED' ? 'PREMIUM_REQUIRED'
+        : ['INVALID_INPUT', 'INVALID_REQUEST', 'INVALID_CURSOR'].includes(rawCode) ? 'INVALID_INPUT'
+        : rawCode === 'NOT_FOUND' ? 'NOT_FOUND'
+        : rawCode === 'UNSUPPORTED' ? 'UNSUPPORTED'
+        : LOOKUP_CODE_BY_KIND[info.kind] ?? 'ADAPTER_FAILED';
+      fail(code, `The ${operation} request failed (${code.toLowerCase()}).`);
     }
     if (step.floodWait) {
       const waitKind = floodWaitKindOf(step.floodWait);
-      governor.flood(accountKey, 'telegram', waitKind === 'RESOLVE_BUDGET' ? 'resolve' : 'history', floodSecondsOf(step.floodWait), { waitKind });
+      governor.flood(accountKey, provider, waitKind === 'RESOLVE_BUDGET' ? 'resolve' : 'history', floodSecondsOf(step.floodWait), { waitKind });
     }
+    return { step, accountScope };
+  }
+
+  function projectLiveRecord(provider, record) {
+    if (!isObject(record)) return undefined;
+    if (record.type === 'telegram.chat') {
+      const fields = isObject(record.observedFields) ? record.observedFields : {};
+      return {
+        id: `tg:chat:${record.id}`, provider, type: 'channel', untrusted: true,
+        ...(typeof record.sourceUrl === 'string' ? { url: record.sourceUrl } : {}),
+        ...(typeof fields.title === 'string' ? { title: fields.title.slice(0, 200) } : {}),
+        ...(typeof fields.username === 'string' ? { username: fields.username.slice(0, 128) } : {}),
+      };
+    }
+    const normalized = normalizeRecord(provider, record);
+    if (normalized.skip) return undefined;
+    const item = normalized.item;
+    const metrics = {
+      views: item.views, forwards: item.forwards, replies: item.replies,
+      reactions: item.reactions, likes: item.likes, reposts: item.reposts,
+      ...(item.metricsExtra ?? {}),
+    };
+    return {
+      id: item.publicId, provider, type: item.type, untrusted: true,
+      ts: item.ts ? isoTime(item.ts * 1000) : null,
+      author: item.authorId || item.authorName ? { id: item.authorId, name: item.authorName } : null,
+      text: item.text, ...(item.textTruncated ? { textTruncated: true } : {}),
+      ...(item.lang ? { lang: item.lang } : {}),
+      ...(typeof record.sourceUrl === 'string' ? { url: record.sourceUrl } : {}),
+      metrics,
+      ...(item.media.length ? { media: item.media } : {}),
+      ...(item.links.length ? { links: item.links } : {}),
+    };
+  }
+
+  async function persistAdhocRecords({ provider, source, accountRef, rawRecords, signal }) {
+    const adhocJobId = 'adhoc_' + sha256(stable([provider, source.canonical])).slice(0, 16);
+    const sourceId = sourceIdOf(source, accountRef);
+    const kept = []; const lines = [];
+    for (const record of rawRecords) {
+      const normalized = normalizeRecord(provider, record);
+      if (normalized.skip) continue;
+      kept.push(normalized.item);
+      lines.push(Buffer.from(JSON.stringify({ v: 1, src: sourceId, job: adhocJobId, at: clock.now(), rec: record })));
+    }
+    if (!kept.length) return { sourceId, savedItems: 0, duplicates: 0 };
+    store.upsertSources([{ ...source, sourceId, accountRef }]);
+    const { fresh, dropped } = store.freshIndexes(provider, sourceId, adhocJobId, kept);
+    if (!fresh.length) return { sourceId, savedItems: 0, duplicates: dropped };
+    const newItems = fresh.map(index => kept[index]);
+    const newLines = fresh.map(index => lines[index]);
+    const placed = await archive.append(provider, newLines);
+    try {
+      signal?.throwIfAborted();
+      assertReadAllowed(getPolicy());
+      const counts = store.tx(() => store.insertItems({ provider, sourceId, jobId: adhocJobId, items: newItems, raw: placed }));
+      archive.commit(provider);
+      store.run('UPDATE sources SET items = items + ?, last_checked=? WHERE source_id=?', counts.created, clock.now(), sourceId);
+      return { sourceId, savedItems: counts.created, duplicates: counts.duplicates + dropped };
+    } catch (error) {
+      await archive.rollback(provider).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function lookup(params, { signal } = {}) {
+    assertReadAllowed(getPolicy());
+    const request = parseLookup(params, { allowPrivate: getPolicy().readPrivateThread === true });
+    const spec = LOOKUPS[request.kind];
+    const adapter = providers.telegram;
+    if (!adapter || typeof adapter.lookup !== 'function') fail('UNSUPPORTED', 'This build has no Telegram lookup adapter.');
+    const { step } = await runProviderCollect({
+      provider: 'telegram', cls: spec.cls, actionName: 'lookup_' + request.kind, operation: request.kind, signal,
+      invoke: accountScope => {
+        if (adapter.hasFeature?.(request.kind) !== true) fail('UNSUPPORTED', `Relay does not advertise ${request.kind}; update Relay.`);
+        return adapter.lookup({ operation: request.kind, channel: request.channel, url: request.url, query: request.query, cursor: request.cursor, limit: request.limit, accountScope, signal });
+      },
+    });
     const items = step.records.map(record => projectLookupRecord(request.kind, record)).filter(item => item !== undefined);
     const data = { kind: request.kind, items, untrusted: true, outcome: step.outcome, ...(step.partial ? { partial: true } : {}) };
     const page = { returned: items.length, hasMore: Boolean(step.nextCursor) };
     if (step.nextCursor) page.nextCursor = step.nextCursor;
     return { ok: true, data, page };
+  }
+
+  async function search(params, { signal } = {}) {
+    assertReadAllowed(getPolicy());
+    only(params, ['provider', 'query', 'scope', 'channel', 'limit', 'cursor', 'save'], 'search');
+    const provider = params.provider;
+    if (!Object.hasOwn(providers, provider)) fail('INVALID_INPUT', 'provider must be telegram, x or instagram.');
+    const query = typeof params.query === 'string' ? params.query.trim() : '';
+    if (!query || query.length > 512 || /[\u0000-\u001f\u007f]/.test(query)) fail('INVALID_INPUT', 'query must be 1..512 characters.');
+    const scope = params.scope ?? 'posts';
+    if (!['posts', 'public_groups', 'dialogs', 'profiles', 'tags'].includes(scope)) fail('INVALID_INPUT', 'scope is invalid.');
+    const limit = params.limit ?? 30;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail('INVALID_INPUT', 'limit must be 1..100.');
+    if (params.channel !== undefined && (typeof params.channel !== 'string' || !params.channel.trim() || params.channel.length > 256)) fail('INVALID_INPUT', 'channel is invalid.');
+    if (params.cursor !== undefined && (typeof params.cursor !== 'string' || !params.cursor || params.cursor.length > 2048 || /[\u0000-\u001f\u007f]/.test(params.cursor))) fail('INVALID_INPUT', 'cursor is invalid.');
+    if ((scope === 'dialogs' || (provider === 'telegram' && params.channel && /^\d+$/.test(params.channel.trim()))) && !getPolicy().readPrivateThread) {
+      fail('POLICY_DENIED', 'Personal dialogs are off by owner policy (readPrivateThread).');
+    }
+    const operation = scope === 'posts' ? 'search' : 'discover';
+    const adapter = providers[provider];
+    const { step, accountScope } = await runProviderCollect({
+      provider, cls: scope === 'posts' ? 'history' : 'resolve', actionName: `live_${operation}`, operation, signal,
+      invoke: scopeAccount => {
+        if (typeof adapter?.collect !== 'function') fail('UNSUPPORTED', `This build does not support live search for ${provider}.`);
+        return adapter.collect({
+          operation, limit, accountScope: scopeAccount, signal,
+          input: { query, ...(params.channel ? { channel: params.channel.trim() } : {}), scope, ...(params.cursor ? { cursor: params.cursor } : {}), deadlineMs: 90000 },
+        });
+      },
+    });
+    const items = step.records.map(record => projectLiveRecord(provider, record)).filter(item => item !== undefined);
+    let saved;
+    if (params.save === true && step.records.length) {
+      const saveRef = params.channel ? canonicalSource(provider, params.channel.trim()) : { provider, canonical: `search:${scope}:${sha256(query).slice(0, 12)}`, ref: query, kind: 'hashtag', label: `search:${query.slice(0, 48)}` };
+      saved = await persistAdhocRecords({ provider, source: saveRef, accountRef: accountScope.accountRef, rawRecords: step.records, signal });
+    }
+    const page = { returned: items.length, hasMore: Boolean(step.nextCursor), ...(step.nextCursor ? { nextCursor: step.nextCursor } : {}) };
+    return {
+      ok: true,
+      data: { provider, query, scope, items, untrusted: true, outcome: step.outcome, ...(step.partial ? { partial: true } : {}), ...(saved ? { saved } : {}) },
+      page,
+    };
+  }
+
+  async function read(params, { signal } = {}) {
+    assertReadAllowed(getPolicy());
+    only(params, ['url', 'mode', 'includeReplies', 'limit', 'cursor', 'save'], 'read');
+    if (typeof params.url !== 'string' || !params.url.trim() || params.url.length > 2048 || /[\u0000-\u001f\u007f]/.test(params.url)) fail('INVALID_INPUT', 'url is required.');
+    let parsed;
+    try { parsed = new URL(params.url.trim()); } catch { fail('INVALID_INPUT', 'url must be a valid HTTPS URL.'); }
+    const host = parsed.hostname.toLowerCase();
+    const provider = ['t.me', 'telegram.me', 'www.t.me', 'www.telegram.me'].includes(host) ? 'telegram'
+      : ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'].includes(host) ? 'x'
+      : ['instagram.com', 'www.instagram.com'].includes(host) ? 'instagram'
+      : undefined;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !provider) fail('INVALID_INPUT', 'url must use telegram, x or instagram HTTPS host.');
+    const mode = params.mode ?? 'post';
+    if (!['post', 'thread', 'article'].includes(mode)) fail('INVALID_INPUT', 'mode must be post, thread or article.');
+    const limit = params.limit ?? 20;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail('INVALID_INPUT', 'limit must be 1..100.');
+    if (mode === 'article' && provider !== 'x') fail('INVALID_INPUT', 'article mode is only supported for x.');
+    if (mode === 'thread' && provider !== 'telegram' && !getPolicy().readPrivateThread) fail('POLICY_DENIED', 'Thread reading is off by owner policy (readPrivateThread).');
+    if (provider === 'telegram' && /^\/c\/\d+\//.test(parsed.pathname) && !getPolicy().readPrivateThread) fail('POLICY_DENIED', 'Personal or private channels are off by owner policy (readPrivateThread).');
+    const url = parsed.toString();
+    const operation = mode === 'article' ? 'article' : mode === 'thread' ? (provider === 'telegram' ? 'comments' : 'read_thread') : 'read';
+    const adapter = providers[provider];
+    const { step, accountScope } = await runProviderCollect({
+      provider, cls: 'history', actionName: `live_read_${mode}`, operation, signal,
+      invoke: scopeAccount => {
+        if (operation === 'comments') {
+          if (typeof adapter?.lookup !== 'function' || adapter.hasFeature?.('comments') !== true) fail('UNSUPPORTED', 'Relay does not advertise comments lookup.');
+          return adapter.lookup({ operation: 'comments', url, cursor: params.cursor, limit, accountScope: scopeAccount, signal });
+        }
+        if (typeof adapter?.collect !== 'function') fail('UNSUPPORTED', `This build does not support live read for ${provider}.`);
+        return adapter.collect({
+          operation, limit, accountScope: scopeAccount, signal,
+          input: { url, ...(provider !== 'telegram' && params.includeReplies ? { includeReplies: true } : {}), ...(params.cursor ? { cursor: params.cursor } : {}), deadlineMs: 90000 },
+        });
+      },
+    });
+    const items = step.records.map(record => projectLiveRecord(provider, record)).filter(item => item !== undefined);
+    let saved;
+    if (params.save === true && step.records.length) {
+      let saveSource;
+      try { saveSource = canonicalSource(provider, url); } catch { saveSource = { provider, canonical: `read:${sha256(url).slice(0, 16)}`, ref: url, kind: 'post', label: url.slice(0, 64) }; }
+      saved = await persistAdhocRecords({ provider, source: saveSource, accountRef: accountScope.accountRef, rawRecords: step.records, signal });
+    }
+    const page = { returned: items.length, hasMore: Boolean(step.nextCursor), ...(step.nextCursor ? { nextCursor: step.nextCursor } : {}) };
+    return {
+      ok: true,
+      data: { provider, url, mode, items, untrusted: true, outcome: step.outcome, ...(step.partial ? { partial: true } : {}), ...(saved ? { saved } : {}) },
+      page,
+    };
   }
 
   // ---------- права на прежние операции брокера ----------
@@ -781,7 +957,7 @@ export async function createOrchestrator({ stateRoot, outputRoot, workspaceRoot,
   }
 
   return {
-    store, archive, governor, scheduler, plan, run, job, jobControl, status, records, stats, lookup, export: exportRecords, authorizeJoin, authorizeSubmit, importLegacy,
+    store, archive, governor, scheduler, plan, run, job, jobControl, status, records, stats, lookup, search, read, export: exportRecords, authorizeJoin, authorizeSubmit, importLegacy,
     sourceIdOf,
     getPolicy,
     setPolicy(next) {

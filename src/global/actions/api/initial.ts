@@ -50,6 +50,8 @@ import { destroySharedStatePort } from '../../shared/sharedStateConnector';
 let resetStoragePromise: Promise<boolean> | undefined;
 
 addActionHandler('initApi', (global, actions): ActionReturnType => {
+  if (global.connectionState === 'connectionStateApiIdRejected') return;
+
   const initialLocationHash = parseInitialLocationHash();
   const {
     shouldAllowHttpTransport,

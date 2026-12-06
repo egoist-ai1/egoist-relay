@@ -135,10 +135,8 @@
     color: white !important;
 
     opacity: 1;
-    background: rgba(14, 16, 22, 0.85) !important;
-    -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-    backdrop-filter: blur(10px) saturate(180%) !important;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6) !important;
+    background: rgba(14, 14, 15, 0.88) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5) !important;
 
     .message-time {
       font-size: 0.75rem !important;

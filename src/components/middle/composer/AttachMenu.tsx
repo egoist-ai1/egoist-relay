@@ -203,6 +203,14 @@ const AttachMenu = ({
     openPollModal({ chatId, threadId, messageListType });
   });
 
+  const isEditingWithMedia = Boolean(editingMessage && (
+    getMessagePhoto(editingMessage)
+    || getMessageVideo(editingMessage)
+    || getMessageAudio(editingMessage)
+    || getMessageVoice(editingMessage)
+    || getMessageDocument(editingMessage)
+  ));
+
   if (!isButtonVisible && !isDateModalOpen) {
     return undefined;
   }
@@ -212,7 +220,7 @@ const AttachMenu = ({
       {isButtonVisible && (
         <>
           {
-            editingMessage && canEditMedia ? (
+            isEditingWithMedia && canEditMedia ? (
               <ResponsiveHoverButton
                 id="replace-menu-button"
                 className={buildClassName('AttachMenu--button composer-action-button', isAttachMenuOpen && 'activated')}
@@ -228,7 +236,7 @@ const AttachMenu = ({
             ) : (
               <ResponsiveHoverButton
                 id="attach-menu-button"
-                disabled={Boolean(editingMessage)}
+                disabled={Boolean(editingMessage && !canEditMedia)}
                 className={buildClassName('AttachMenu--button composer-action-button', isAttachMenuOpen && 'activated')}
                 round
                 color="translucent"

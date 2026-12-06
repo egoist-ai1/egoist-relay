@@ -19,7 +19,10 @@ import useForumPanelRender from '../../../hooks/useForumPanelRender';
 import useLastCallback from '../../../hooks/useLastCallback';
 import useOldLang from '../../../hooks/useOldLang';
 import useShowTransitionDeprecated from '../../../hooks/useShowTransitionDeprecated';
+import useStoryPublisher from '../../story/hooks/useStoryPublisher';
 
+import StoryPublisherModal from '../../story/StoryPublisherModal';
+import { selectHasStoryRibbonPeers } from '../../story/StoryRibbon';
 import Button from '../../ui/Button';
 import Transition from '../../ui/Transition';
 import NewChatButton from '../NewChatButton';
@@ -108,6 +111,8 @@ const LeftMain: FC<OwnProps> = ({
     handleForumPanelAnimationStart: handleCommunityPanelAnimationStart,
   } = useForumPanelRender(isCommunityPanelOpen);
   const isCommunityPanelRendered = isCommunityPanelOpen && content === LeftColumnContent.ChatList;
+  const hasActiveStories = useSelector(selectHasStoryRibbonPeers);
+  const { storyFile, onCreateStory, closeStoryPublisher } = useStoryPublisher();
 
   const hasUpdate = IS_TAURI ? Boolean(tauriUpdate) : isAppUpdateAvailable;
   const {
@@ -254,6 +259,8 @@ const LeftMain: FC<OwnProps> = ({
         shouldSkipTransition={shouldSkipTransition}
         isClosingSearch={isClosingSearch}
         isFoldersSidebarShown={isFoldersSidebarShown}
+        hasActiveStories={hasActiveStories}
+        onCreateStory={isForumPanelOpen || isCommunityPanelOpen ? undefined : onCreateStory}
       />
       <Transition
         name={shouldSkipTransition ? 'none' : 'zoomFade'}
@@ -272,6 +279,8 @@ const LeftMain: FC<OwnProps> = ({
                   foldersDispatch={foldersDispatch}
                   isForumPanelOpen={isForumPanelVisible}
                   isFoldersSidebarShown={isFoldersSidebarShown}
+                  hasActiveStories={hasActiveStories}
+                  onCreateStory={onCreateStory}
                 />
               );
             case LeftColumnContent.GlobalSearch:
@@ -290,6 +299,7 @@ const LeftMain: FC<OwnProps> = ({
           }
         }}
       </Transition>
+      <StoryPublisherModal isOpen={Boolean(storyFile)} file={storyFile} onClose={closeStoryPublisher} />
       {shouldRenderUpdateButton && (
         <Button
           fluid

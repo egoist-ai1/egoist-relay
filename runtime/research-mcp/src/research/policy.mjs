@@ -16,6 +16,7 @@ export const DEFAULT_POLICY = Object.freeze({
   readPrivateThread: false,
   members: false,
   join: { enabled: false, allowedTargets: [], dailyLimit: 3 },
+  telegramStickers: { enabled: false, profileStatusEnabled: false, allowedRoots: [] },
   confirm: { sources: 300, items: 1000000, mediaGiB: 20 },
   limits: { maxSourcesPerJob: 50000, maxActiveJobs: 8, sliceRecords: 200, planTtlMinutes: 120, telegramParallel: 2 },
   governor: {
@@ -51,7 +52,7 @@ function governorClass(raw, base, name) {
 
 /** Строго проверяет файл и дополняет умолчаниями. Бросает Error с понятной причиной без значений. */
 export function validatePolicy(raw) {
-  only(raw, ['schemaVersion', 'read', 'readPrivateThread', 'members', 'join', 'confirm', 'limits', 'governor', 'diskReserveGiB'], 'policy');
+  only(raw, ['schemaVersion', 'read', 'readPrivateThread', 'members', 'join', 'telegramStickers', 'confirm', 'limits', 'governor', 'diskReserveGiB'], 'policy');
   if (raw.schemaVersion !== 1) throw new Error('policy.schemaVersion must be 1');
   const base = structuredClone(DEFAULT_POLICY);
   const policy = structuredClone(base);
@@ -67,6 +68,16 @@ export function validatePolicy(raw) {
         if (!canonical) throw new Error(`join.allowedTargets[${index}] is not a Telegram handle or invite link`);
         return canonical;
       });
+    }
+  }
+  if (raw.telegramStickers !== undefined) {
+    const value = raw.telegramStickers;
+    only(value, ['enabled', 'profileStatusEnabled', 'allowedRoots'], 'telegramStickers');
+    if (value.enabled !== undefined) policy.telegramStickers.enabled = bool(value.enabled, 'telegramStickers.enabled');
+    if (value.profileStatusEnabled !== undefined) policy.telegramStickers.profileStatusEnabled = bool(value.profileStatusEnabled, 'telegramStickers.profileStatusEnabled');
+    if (value.allowedRoots !== undefined) {
+      if (!Array.isArray(value.allowedRoots) || value.allowedRoots.length > 32 || value.allowedRoots.some(root => typeof root !== 'string' || root.length > 512 || root.includes('\0') || !path.isAbsolute(root))) throw new Error('telegramStickers.allowedRoots must contain up to 32 absolute directories');
+      policy.telegramStickers.allowedRoots = value.allowedRoots.map(root => path.resolve(root));
     }
   }
   if (raw.confirm !== undefined) {

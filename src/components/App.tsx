@@ -38,7 +38,7 @@ import { getInitialLocationHash, parseInitialLocationHash } from '../util/routin
 import { checkSessionLocked, hasStoredSession } from '../util/sessions';
 import { resolveAppBounds } from '../util/tauri/appBounds';
 import { MAX_NATIVE_LINKS, normalizeNativeDeepLinks } from '../util/tauri/deepLinks';
-import { startSocialWarmup, WARMUP_READY_DELAY_MS } from '../util/tauri/socialWarmup';
+import { startSocialWarmup } from '../util/tauri/socialWarmup';
 import { getActionMessageBg, getWallpaperBaseColor } from '../util/wallpaper';
 import { updateSizes } from '../util/windowSize';
 import { isComposerHasSelection } from './middle/composer/helpers/selection';
@@ -46,6 +46,8 @@ import { getMediaOperationsSnapshot, setMediaOperationsLocked,
   subscribeMediaOperations } from './multi/mediaOperations';
 import { isMediaOperationActive } from './multi/mediaOperations.types';
 import { isSocialShareRequest } from './multi/socialShare';
+import { runTelegramBotPaletteAction } from './multi/telegramBotPalette';
+import { runTelegramPaletteAction } from './multi/telegramPaletteActions';
 
 import useTauriDrag from '../hooks/tauri/useTauriDrag';
 import useAppLayout from '../hooks/useAppLayout';
@@ -125,6 +127,10 @@ function buildHiddenApps(shouldHideX?: boolean, shouldHideInstagram?: boolean) {
   if (shouldHideX) hiddenApps.push('x');
   if (shouldHideInstagram) hiddenApps.push('instagram');
   return hiddenApps;
+}
+
+function isReadingTelegramFeed() {
+  return Boolean(document.querySelector('#Main.telegram-feed-reading, #Main.telegram-feed-post'));
 }
 
 type XStatusPayload = {
@@ -245,6 +251,7 @@ const App = ({
     if (!HAS_NOTICE_HISTORY) return undefined;
     const isEnabled = hasWebNotifications && !inactiveReason;
     return {
+      telegramEnabled: isEnabled,
       xEnabled: isEnabled && !shouldHideX,
       instagramEnabled: isEnabled && !shouldHideInstagram,
       volume: Math.round(Math.min(Math.max(notificationSoundVolume, 0), 10)),
@@ -897,8 +904,14 @@ const App = ({
       if (!isMountedRef.current) return;
       stopSocialWarmupRef.current = startSocialWarmup({
         commands: PREWARM_COMMANDS,
-        isEnabled: () => !getGlobal().passcode?.isScreenLocked
-          && selectSharedSettings(getGlobal()).shouldWarmupVisibleSocialViews === true,
+        isEnabled: () => {
+          const global = getGlobal();
+          return !global.passcode?.isScreenLocked && (
+            selectSharedSettings(global).shouldWarmupVisibleSocialViews === true
+            || Boolean(global.settings.byKey.hasWebNotifications)
+          );
+        },
+        allowBackground: true,
         isCommandEnabled: (command) => {
           const { shouldHideX: isXHidden, shouldHideInstagram: isInstagramHidden } = selectSharedSettings(getGlobal());
           return !buildHiddenApps(isXHidden, isInstagramHidden)
@@ -919,34 +932,6 @@ const App = ({
       handleError(new Error('Failed to prepare social view observers', { cause: err }));
     });
   }, [isScreenLocked, inactiveReason]);
-
-  useEffect(() => {
-    if (!HAS_NOTICE_HISTORY || !hasWebNotifications || isScreenLocked || inactiveReason) return undefined;
-    const commands = PREWARM_COMMANDS.filter((command) => !hiddenApps.includes(PREWARM_COMMAND_APPS[command]));
-    if (!commands.length) return undefined;
-
-    let isCancelled = false;
-    async function prepareNotificationServices() {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const synchronized = await workspaceVisibilityRef.current?.result;
-      if (!synchronized) return;
-      for (const command of commands) {
-        if (isCancelled || !isMountedRef.current || getGlobal().passcode?.isScreenLocked) return;
-        try {
-          await invoke(command, { forNotifications: true });
-        } catch (error) {
-          handleError(new Error('Failed to start service notifications', { cause: error }));
-        }
-      }
-    }
-    const timer = window.setTimeout(() => {
-      void prepareNotificationServices().catch(handleError);
-    }, WARMUP_READY_DELAY_MS);
-    return () => {
-      isCancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [hasWebNotifications, hiddenApps, inactiveReason, isScreenLocked]);
 
   const handleNavigation = useLastCallback(async (action: SocialNavigationAction | 'login') => {
     if (!IS_TAURI || isScreenLocked || socialShareRef.current || activeApp === 'telegram'
@@ -1375,7 +1360,8 @@ const App = ({
   });
 
   const handlePaletteRun = useLastCallback(async (payload: PalettePayload, isSecondary: boolean) => {
-    if (!canOpenPalette || getGlobal().passcode?.isScreenLocked) return;
+    const { currentUserId, passcode } = getGlobal();
+    if (!canOpenPalette || passcode?.isScreenLocked) return;
     const origin = paletteOriginRef.current;
     setIsPaletteOpen(false);
     try {
@@ -1409,6 +1395,20 @@ const App = ({
           if (payload.screen !== undefined) getActions().openSettingsScreen({ screen: payload.screen });
           else getActions().openLeftColumnContent({ contentKey: LeftColumnContent.Settings });
           break;
+        case 'telegramAction':
+        case 'telegramBotAction': {
+          if (!canOpenTelegram || hiddenApps.includes('telegram') || !currentUserId) return;
+          const canTargetTelegramChat = activeApp === 'telegram' && !isReadingTelegramFeed();
+          handleSelectApp('telegram');
+          await appSwitchQueueRef.current;
+          const global = getGlobal();
+          if (global.passcode?.isScreenLocked || global.auth.state !== 'authorizationStateReady'
+            || global.currentUserId !== currentUserId || desiredAppRef.current !== 'telegram') return;
+          paletteOriginRef.current = undefined;
+          if (payload.type === 'telegramBotAction') runTelegramBotPaletteAction(payload.action);
+          else runTelegramPaletteAction(payload.action, canTargetTelegramChat && !isReadingTelegramFeed());
+          break;
+        }
         case 'chat':
           if (!canOpenTelegram) return;
           paletteOriginRef.current = undefined;
@@ -1645,6 +1645,7 @@ const App = ({
         <CommandPalette
           isOpen={isPaletteOpen && !isScreenLocked}
           canOpenTelegram={canOpenTelegram}
+          canTargetTelegramChat={isPaletteOpen && activeApp === 'telegram' && !isReadingTelegramFeed()}
           canOpenNoticeHistory={HAS_NOTICE_HISTORY}
           canOpenLibrary={canOpenLibrary}
           hiddenApps={hiddenApps}

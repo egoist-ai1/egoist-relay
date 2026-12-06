@@ -184,18 +184,6 @@
   @if not $noBackground {
     background-color: var(--action-message-bg);
   }
-
-  @if $isModule {
-    :global(body.with-message-blur) & {
-      backdrop-filter: blur(4px);
-    }
-  }
-
-  @else {
-    body.with-message-blur & {
-      backdrop-filter: blur(4px);
-    }
-  }
 }
 
 @mixin composer-pill {

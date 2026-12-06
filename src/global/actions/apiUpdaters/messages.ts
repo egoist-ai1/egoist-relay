@@ -40,6 +40,8 @@ import {
   isUserBot,
   pickMatchingTypingDraftMessage,
 } from '../../helpers';
+import { getTranscribableMedia } from '../../helpers/audioTranscription';
+import { getAudioTranscription } from '../../helpers/messages';
 import { getMessageReplyInfo, getStoryReplyInfo } from '../../helpers/replies';
 import {
   addActionHandler,
@@ -67,7 +69,6 @@ import {
   updateChatMessage,
   updateEphemeralMessage,
   updateListedIds,
-  updateMessageTranslations,
   updatePeerFullInfo,
   updatePoll,
   updatePollVote,
@@ -637,7 +638,7 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
         return;
       }
 
-      if (message.content?.text?.text !== currentMessage?.content?.text?.text) {
+      if (message.content && !areDeepEqual(message.content.text, currentMessage.content.text)) {
         global = clearMessageTranslation(global, chatId, id);
         global = clearMessageSummary(global, chatId, id);
       }
@@ -1149,14 +1150,32 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
     }
 
     case 'updateTranscribedAudio': {
-      const { transcriptionId, text, isPending } = update;
+      const { chatId, messageId, transcriptionId, text } = update;
+      const isPending = Boolean(update.isPending);
+      const { currentUserId } = global;
+      const message = selectChatMessage(global, chatId, messageId);
+      if (!currentUserId || !message?.transcriptionId || !getTranscribableMedia(message)) break;
+
+      const active = getAudioTranscription(global, message);
+      const isCurrentResult = message.transcriptionId === transcriptionId && active?.userId === currentUserId;
+      const isEarlyResult = message.transcriptionId.startsWith('request_') && active?.isPending;
+      if (!isCurrentResult && !isEarlyResult) break;
+      if (isPending && isCurrentResult && !active?.isPending) break;
+
+      const previous = global.transcriptions[transcriptionId];
+      if (isPending && previous?.userId === currentUserId && !previous.isPending) break;
+
+      if (isCurrentResult) {
+        global = updateChatMessage(global, chatId, messageId, { isTranscriptionError: !isPending && !text });
+      }
 
       global = {
         ...global,
         transcriptions: {
           ...global.transcriptions,
           [transcriptionId]: {
-            ...(global.transcriptions[transcriptionId] || {}),
+            userId: currentUserId,
+            requestId: active?.requestId,
             transcriptionId,
             text,
             isPending,
@@ -1191,26 +1210,6 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
       }
 
       global = updateScheduledMessage(global, chatId, localId, { sendingState: 'messageSendingStateFailed' });
-      setGlobal(global);
-      break;
-    }
-
-    case 'updateMessageTranslations': {
-      const {
-        chatId, messageIds, toLanguageCode, translations, tone,
-      } = update;
-
-      global = updateMessageTranslations(global, chatId, messageIds, toLanguageCode, translations, tone);
-
-      setGlobal(global);
-      break;
-    }
-
-    case 'failedMessageTranslations': {
-      const { chatId, messageIds, toLanguageCode, tone } = update;
-
-      global = updateMessageTranslations(global, chatId, messageIds, toLanguageCode, [], tone);
-
       setGlobal(global);
       break;
     }

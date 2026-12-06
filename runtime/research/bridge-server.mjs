@@ -9,7 +9,7 @@ export const MAX_FRAME = 262144;
 const MAX_PEERS = 16;
 const OPERATIONS = Object.freeze({
   telegram: ['discover', 'chat_info', 'read', 'search', 'channel_history', 'chat_export', 'download', 'join_chat',
-    'probe', 'comments', 'topics', 'similar_channels', 'invite_preview'],
+    'probe', 'comments', 'topics', 'similar_channels', 'invite_preview', 'sticker_pack', 'transcribe_audio'],
   x: ['discover', 'profile', 'read', 'search', 'channel_history', 'chat_export', 'download', 'article', 'read_thread'],
   instagram: ['discover', 'profile', 'read', 'search', 'channel_history', 'chat_export', 'download', 'read_thread'],
 });
@@ -93,6 +93,9 @@ function inspectPaths(root) {
 
 function ensurePrivateRoot(root, isolatedTest, validateOnly = false) {
   inspectPaths(root);
+  if (!validateOnly && process.env.EGOIST_RESEARCH_ACL_READY === '1' && fs.existsSync(root)) {
+    return;
+  }
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   const executable = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(LOCAL_DIRECTORY, 'ensure-private-state.ps1'), '-StateRoot', root];
@@ -220,11 +223,19 @@ export async function startBridge(init, sendNative) {
     if (!['status', 'capabilities', 'run'].includes(frame.method)) { terminal(peer, frame.id, 'UNSUPPORTED'); return; }
     const run = frame.method === 'run';
     if ((!run && (!keys(params, []) || pending.size >= 11)) || (run && (!keys(params, ['provider', 'operation', 'input', 'jobId', 'expectedAccount'])
-      || !OPERATIONS[params.provider]?.includes(params.operation) || !identifier(params.jobId)
+      || typeof params.provider !== 'string' || !Object.hasOwn(OPERATIONS, params.provider)
+      || !OPERATIONS[params.provider].includes(params.operation) || !identifier(params.jobId)
       || !keys(params.expectedAccount, ['accountRef', 'accountEpoch']) || !identifier(params.expectedAccount.accountRef,160)
       || !(identifier(params.expectedAccount.accountEpoch,128) || Number.isSafeInteger(params.expectedAccount.accountEpoch) && params.expectedAccount.accountEpoch >= 0)))) { terminal(peer, frame.id, 'INVALID_REQUEST'); return; }
     if (run && ((providers.get(params.provider)?.size ?? 0) >= CAPACITY[params.provider] || [...pending.values()].some((item) => item.jobId === params.jobId))) { terminal(peer, frame.id, 'PROVIDER_BUSY'); return; }
-    if (run) validateInput(params.input);
+    if (run) {
+      validateInput(params.input);
+      const stickerPack = Object.hasOwn(params.input, 'stickerPack');
+      if (stickerPack !== (params.operation === 'sticker_pack')
+        || (stickerPack && (!keys(params.input, ['stickerPack']) || !object(params.input.stickerPack)))) {
+        terminal(peer, frame.id, 'INVALID_INPUT'); return;
+      }
+    }
     const requestId = randomUUID();
     const nonce = randomBytes(32).toString('hex');
     const deadlineMs = run ? 300000 : 10000;

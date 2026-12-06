@@ -7,10 +7,13 @@ import type { GlobalState } from '../../global/types';
 
 import { IS_TAURI } from '../../util/browser/globalEnvironment';
 import { IS_MAC_OS, PLATFORM_ENV } from '../../util/browser/windowEnvironment';
+import { ACCOUNT_SLOT, getAccountsInfo, getAccountSlotUrl } from '../../util/multiaccount';
 
 import useCurrentOrPrev from '../../hooks/useCurrentOrPrev';
 import useHistoryBack from '../../hooks/useHistoryBack';
+import useLang from '../../hooks/useLang';
 
+import Button from '../ui/Button';
 import Transition from '../ui/Transition';
 import AuthCode from './AuthCode.async';
 import AuthPassword from './AuthPassword.async';
@@ -22,11 +25,13 @@ import './Auth.scss';
 
 type StateProps = {
   authState: GlobalState['auth']['state'];
+  isApiIdRejected: boolean;
 };
 
 const Auth = ({
-  authState,
+  authState, isApiIdRejected,
 }: StateProps) => {
+  const lang = useLang();
   const {
     returnToAuthPhoneNumber, goToAuthQrCode,
   } = getActions();
@@ -42,8 +47,8 @@ const Auth = ({
   };
 
   useHistoryBack({
-    isActive: (!isMobile && authState === 'authorizationStateWaitPhoneNumber')
-      || (isMobile && authState === 'authorizationStateWaitQrCode'),
+    isActive: !isApiIdRejected && ((!isMobile && authState === 'authorizationStateWaitPhoneNumber')
+      || (isMobile && authState === 'authorizationStateWaitQrCode')),
     onBack: handleChangeAuthorizationMethod,
   });
 
@@ -87,6 +92,25 @@ const Auth = ({
     }
   }
 
+  if (isApiIdRejected) {
+    const accounts = getAccountsInfo();
+    const otherSlot = Object.keys(accounts).map(Number).find((slot) => slot !== (ACCOUNT_SLOT || 1));
+    const otherAccountUrl = otherSlot !== undefined
+      ? getAccountSlotUrl(otherSlot, false, accounts[otherSlot].isTest) : undefined;
+    return (
+      <div className="Auth">
+        <div className="auth-form" role="alert">
+          <p>{lang('RelayTelegramApiIdRejected')}</p>
+          {otherAccountUrl && (
+            <Button isText onClick={() => window.location.assign(otherAccountUrl)}>
+              {lang('AccDescrGoBack')}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Transition
       activeKey={getActiveKey()}
@@ -103,6 +127,7 @@ export default memo(withGlobal(
   (global): Complete<StateProps> => {
     return {
       authState: global.auth.state,
+      isApiIdRejected: global.connectionState === 'connectionStateApiIdRejected',
     };
   },
 )(Auth));

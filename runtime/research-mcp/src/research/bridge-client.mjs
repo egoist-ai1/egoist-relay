@@ -39,7 +39,7 @@ export async function readRelayBridgeMetadata(config) {
 
 export async function verifyRelayProcess(config, metadata) {
   try {
-    const result = await runFile(config.powershellPath, ['-NoProfile', '-NonInteractive', '-File', fileURLToPath(new URL('../../scripts/verify-relay-bridge.ps1', import.meta.url)), '-MetadataPath', config.bridgeMetadataPath, '-ExpectedExecutable', config.relayExecutablePath], { windowsHide: true, timeout: 5000, maxBuffer: 4096 });
+    const result = await runFile(config.powershellPath, ['-NoProfile', '-NonInteractive', '-File', fileURLToPath(new URL('../../scripts/verify-relay-bridge.ps1', import.meta.url)), '-MetadataPath', config.bridgeMetadataPath, '-ExpectedExecutable', config.relayExecutablePath], { windowsHide: true, timeout: 12000, maxBuffer: 4096 });
     const value = JSON.parse(result.stdout.trim());
     if (!value.ok || value.appPid !== metadata.appPid || value.helperPid !== metadata.helperPid || Math.abs(value.appStartedAt - metadata.appStartedAt) > 2) throw researchError('BRIDGE_IDENTITY_UNCONFIRMED');
   } catch { throw researchError('BRIDGE_IDENTITY_UNCONFIRMED'); }
@@ -65,7 +65,7 @@ export function createRelayBridgeClient(config, { readMetadata = readRelayBridge
     if (verifyCacheTtlMs > 0) verified = { key, until: now() + verifyCacheTtlMs };
     return owner;
   }
-  async function call(method, params = {}, { signal, onEvent = async () => {} } = {}) {
+  async function call(method, params = {}, { signal, onEvent = async () => {}, onDispatch } = {}) {
     if (closed || !['status', 'capabilities', 'run', 'cancel'].includes(method)) throw researchError('APP_BRIDGE_UNAVAILABLE');
     let owner;
     try { owner = await verifiedOwner(); }
@@ -108,6 +108,7 @@ export function createRelayBridgeClient(config, { readMetadata = readRelayBridge
         const bytes = Buffer.from(JSON.stringify(request) + '\n');
         if (bytes.length > MAX_FRAME_BYTES) throw researchError('BRIDGE_FRAME_TOO_LARGE');
         socket.write(bytes);
+        onDispatch?.();
       }
       function abort() {
         if (!proved) { finish(signal.reason ?? researchError('CANCELLED')); return; }
