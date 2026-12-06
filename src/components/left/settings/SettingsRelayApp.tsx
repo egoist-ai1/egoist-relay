@@ -18,7 +18,15 @@ import Checkbox from '../../ui/Checkbox';
 
 import styles from './SettingsRelayApp.module.scss';
 
-type StateProps = Pick<SharedSettings, 'shouldWarmupVisibleSocialViews' | 'shouldHideX' | 'shouldHideInstagram'>;
+type StateProps = Pick<
+  SharedSettings,
+  | 'shouldWarmupVisibleSocialViews'
+  | 'shouldHideX'
+  | 'shouldHideInstagram'
+  | 'shouldDisableXNotifications'
+  | 'shouldNotifyXFollowingOnly'
+  | 'shouldDisableInstagramNotifications'
+>;
 
 type McpCopyState = 'preparing' | 'copied' | 'manual' | 'unavailable';
 
@@ -104,6 +112,9 @@ const RelayAppSettingsContentComponent = ({
   shouldWarmupVisibleSocialViews,
   shouldHideX,
   shouldHideInstagram,
+  shouldDisableXNotifications,
+  shouldNotifyXFollowingOnly,
+  shouldDisableInstagramNotifications,
 }: StateProps) => {
   const { setSharedSettingOption } = getActions();
 
@@ -116,6 +127,18 @@ const RelayAppSettingsContentComponent = ({
 
   const handleShowInstagramChange = useLastCallback((shouldShow: boolean) => {
     setSharedSettingOption({ shouldHideInstagram: !shouldShow });
+  });
+
+  const handleXNotificationsChange = useLastCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldDisableXNotifications: !isEnabled });
+  });
+
+  const handleXFollowingOnlyChange = useLastCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldNotifyXFollowingOnly: isEnabled });
+  });
+
+  const handleInstagramNotificationsChange = useLastCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldDisableInstagramNotifications: !isEnabled });
   });
 
   const handleWarmupSocialChange = useLastCallback((shouldWarmup: boolean) => {
@@ -137,6 +160,34 @@ const RelayAppSettingsContentComponent = ({
           onCheck={handleShowInstagramChange}
         />
       </Island>
+      {IS_TAURI && IS_WINDOWS && (
+        <>
+          <IslandTitle dir={lang.isRtl ? 'rtl' : undefined}>{lang('RelaySocialNotificationsTitle')}</IslandTitle>
+          <Island>
+            <Checkbox
+              label={lang('RelayNotifyX')}
+              subLabel={lang(shouldHideX ? 'RelayServiceHiddenHint' : 'RelayNotifyXHint')}
+              checked={!shouldDisableXNotifications && !shouldHideX}
+              disabled={Boolean(shouldHideX)}
+              onCheck={handleXNotificationsChange}
+            />
+            <Checkbox
+              label={lang('RelayNotifyXFollowingOnly')}
+              subLabel={lang('RelayNotifyXFollowingOnlyHint')}
+              checked={shouldNotifyXFollowingOnly !== false}
+              disabled={Boolean(shouldHideX || shouldDisableXNotifications)}
+              onCheck={handleXFollowingOnlyChange}
+            />
+            <Checkbox
+              label={lang('RelayNotifyInstagram')}
+              subLabel={shouldHideInstagram ? lang('RelayServiceHiddenHint') : undefined}
+              checked={!shouldDisableInstagramNotifications && !shouldHideInstagram}
+              disabled={Boolean(shouldHideInstagram)}
+              onCheck={handleInstagramNotificationsChange}
+            />
+          </Island>
+        </>
+      )}
       {IS_TAURI && IS_WINDOWS && <RelayMcpSettings />}
       <IslandTitle dir={lang.isRtl ? 'rtl' : undefined}>{lang('RelayAppStartupTitle')}</IslandTitle>
       <Island>
@@ -154,9 +205,23 @@ const RelayAppSettingsContentComponent = ({
 
 export const RelayAppSettingsContent = memo(withGlobal(
   (global): Complete<StateProps> => {
-    const { shouldWarmupVisibleSocialViews, shouldHideX, shouldHideInstagram } = selectSharedSettings(global);
+    const {
+      shouldWarmupVisibleSocialViews,
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
+    } = selectSharedSettings(global);
 
-    return { shouldWarmupVisibleSocialViews, shouldHideX, shouldHideInstagram };
+    return {
+      shouldWarmupVisibleSocialViews,
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
+    };
   },
 )(RelayAppSettingsContentComponent));
 

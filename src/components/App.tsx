@@ -90,6 +90,9 @@ type StateProps = {
   isTestServer?: boolean;
   shouldHideX?: boolean;
   shouldHideInstagram?: boolean;
+  shouldDisableXNotifications?: boolean;
+  shouldNotifyXFollowingOnly?: boolean;
+  shouldDisableInstagramNotifications?: boolean;
   hasWebNotifications: boolean;
   notificationSoundVolume: number;
   theme: ThemeKey;
@@ -194,6 +197,9 @@ const App = ({
   isTestServer,
   shouldHideX,
   shouldHideInstagram,
+  shouldDisableXNotifications,
+  shouldNotifyXFollowingOnly,
+  shouldDisableInstagramNotifications,
   hasWebNotifications,
   notificationSoundVolume,
   theme,
@@ -252,11 +258,21 @@ const App = ({
     const isEnabled = hasWebNotifications && !inactiveReason;
     return {
       telegramEnabled: isEnabled,
-      xEnabled: isEnabled && !shouldHideX,
-      instagramEnabled: isEnabled && !shouldHideInstagram,
+      xEnabled: isEnabled && !shouldHideX && !shouldDisableXNotifications,
+      xFollowingOnly: shouldNotifyXFollowingOnly !== false,
+      instagramEnabled: isEnabled && !shouldHideInstagram && !shouldDisableInstagramNotifications,
       volume: Math.round(Math.min(Math.max(notificationSoundVolume, 0), 10)),
     };
-  }, [hasWebNotifications, inactiveReason, shouldHideX, shouldHideInstagram, notificationSoundVolume]);
+  }, [
+    hasWebNotifications,
+    inactiveReason,
+    shouldHideX,
+    shouldDisableXNotifications,
+    shouldNotifyXFollowingOnly,
+    shouldHideInstagram,
+    shouldDisableInstagramNotifications,
+    notificationSoundVolume,
+  ]);
   const workspaceVisibilityRef = useRef<{
     covered: boolean;
     locked: boolean;
@@ -906,16 +922,36 @@ const App = ({
         commands: PREWARM_COMMANDS,
         isEnabled: () => {
           const global = getGlobal();
+          const {
+            shouldWarmupVisibleSocialViews,
+            shouldHideX: isXHidden,
+            shouldHideInstagram: isInstagramHidden,
+            shouldDisableXNotifications: isXNoticeDisabled,
+            shouldDisableInstagramNotifications: isInstagramNoticeDisabled,
+          } = selectSharedSettings(global);
+          const hasActiveSocialNotices = Boolean(global.settings.byKey.hasWebNotifications)
+            && ((!isXHidden && !isXNoticeDisabled) || (!isInstagramHidden && !isInstagramNoticeDisabled));
           return !global.passcode?.isScreenLocked && (
-            selectSharedSettings(global).shouldWarmupVisibleSocialViews === true
-            || Boolean(global.settings.byKey.hasWebNotifications)
+            shouldWarmupVisibleSocialViews === true || hasActiveSocialNotices
           );
         },
         allowBackground: true,
         isCommandEnabled: (command) => {
-          const { shouldHideX: isXHidden, shouldHideInstagram: isInstagramHidden } = selectSharedSettings(getGlobal());
-          return !buildHiddenApps(isXHidden, isInstagramHidden)
-            .includes(PREWARM_COMMAND_APPS[command as keyof typeof PREWARM_COMMAND_APPS]);
+          const {
+            shouldWarmupVisibleSocialViews,
+            shouldHideX: isXHidden,
+            shouldHideInstagram: isInstagramHidden,
+            shouldDisableXNotifications: isXNoticeDisabled,
+            shouldDisableInstagramNotifications: isInstagramNoticeDisabled,
+          } = selectSharedSettings(getGlobal());
+          const app = PREWARM_COMMAND_APPS[command as keyof typeof PREWARM_COMMAND_APPS];
+          if (buildHiddenApps(isXHidden, isInstagramHidden).includes(app)) {
+            return false;
+          }
+          if (shouldWarmupVisibleSocialViews === true) {
+            return true;
+          }
+          return app === 'x' ? !isXNoticeDisabled : !isInstagramNoticeDisabled;
         },
         isTelegramReady: () => getGlobal().connectionState === 'connectionStateReady' && Boolean(getGlobal().isSynced),
         subscribeState: (refresh) => {
@@ -1792,6 +1828,13 @@ export default withGlobal(
     const theme = selectTheme(global);
     const themeValues = selectThemeValues(global, theme);
     const { hasWebNotifications, notificationSoundVolume } = selectSettingsKeys(global);
+    const {
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
+    } = selectSharedSettings(global);
 
     return {
       authState,
@@ -1804,8 +1847,11 @@ export default withGlobal(
       customBackgroundColor: getWallpaperBaseColor(theme, themeValues || {}),
       isTestServer: global.config?.isTestServer,
       actionMessageBg: selectActionMessageBg(global),
-      shouldHideX: selectSharedSettings(global).shouldHideX,
-      shouldHideInstagram: selectSharedSettings(global).shouldHideInstagram,
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
       hasWebNotifications,
       notificationSoundVolume,
     };

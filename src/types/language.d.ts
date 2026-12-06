@@ -2766,6 +2766,13 @@ export interface LangPair {
   'RelayStickerStudioManage': undefined;
   'RelayStickerStudioDeleteSet': undefined;
   'RelayStickerStudioRenameSet': undefined;
+  'RelaySocialNotificationsTitle': undefined;
+  'RelayNotifyX': undefined;
+  'RelayNotifyXHint': undefined;
+  'RelayNotifyXFollowingOnly': undefined;
+  'RelayNotifyXFollowingOnlyHint': undefined;
+  'RelayNotifyInstagram': undefined;
+  'RelayServiceHiddenHint': undefined;
 }
 
 export interface LangPairWithVariables<V = LangVariable> {

@@ -116,6 +116,15 @@ impl Activity {
   fn is_current(&self, ticket: u64) -> bool {
     self.ticket == ticket
   }
+
+  fn suppress_pending_notices(&mut self, now: Instant) {
+    self.pending[0] = None;
+    self.pending[1] = None;
+    self.queued[0] = None;
+    self.queued[1] = None;
+    self.exact_at = Some(now);
+    self.ticket = self.ticket.wrapping_add(1);
+  }
 }
 
 // Адаптер WebView2. Состояние и вызовы COM остаются на UI-потоке.
@@ -245,7 +254,10 @@ fn parse_title(service: Service, title: &str) -> Option<u32> {
 
 fn reading_from_probe(service: Service, json: &str, title: Option<u32>) -> (Reading, ProbePayload) {
   let Some(payload) = parse_probe_payload(service, json) else {
-    return (Reading::default(), ProbePayload { counts: [None, None], items: Vec::new() });
+    return (
+      Reading::default(),
+      ProbePayload { counts: [None, None], items: Vec::new(), filtered_notices: false },
+    );
   };
   let reading = [
     title,
@@ -306,6 +318,7 @@ pub(super) fn install(core: &ICoreWebView2, app: AppHandle, service: Service) ->
         view.source = next;
         view.activity.rebase(Instant::now());
       });
+      super::apply_enrich_config(&sender, service, false);
       Ok(())
     })), &mut event)?;
   }
@@ -340,11 +353,19 @@ pub(super) fn install(core: &ICoreWebView2, app: AppHandle, service: Service) ->
           for item in payload.items.drain(..) {
             offer_rich_social_notice(&ui, service, item);
           }
+          let filtered_notices = payload.filtered_notices;
           let offered = state.with_borrow_mut(|view| {
             if !view.ready || view.activity.ticket != epoch { return None; }
+            if filtered_notices {
+              view.activity.suppress_pending_notices(Instant::now());
+            }
             view.activity.observe(Instant::now(), reading)
           });
-          if let Some((ticket, channel)) = offered {
+          if let Some((ticket, channel)) = offered
+            && !(service == Service::X
+              && super::is_x_following_only()
+              && matches!(channel, FallbackChannel::Notifications | FallbackChannel::General))
+          {
             offer_social_activity(&ui, service, ticket, channel);
           }
           Ok(())
@@ -571,5 +592,20 @@ mod tests {
     let (ticket, _) = activity.observe(show, reading(1, 3)).expect("Initial activity was queued");
     assert_eq!(activity.observe(show, Reading::default()), None);
     assert!(!activity.is_current(ticket));
+  }
+
+  #[test]
+  fn suppress_pending_notices_clears_title_and_notices_while_preserving_inbox() {
+    let mut activity = Activity::default();
+    let start = Instant::now();
+    assert_eq!(activity.observe(start, [Some(0), Some(0), Some(0)]), None);
+    assert_eq!(activity.observe(start, [Some(1), Some(2), Some(1)]), None);
+    let suppress_at = start + Duration::from_secs(2);
+    activity.suppress_pending_notices(suppress_at);
+    let show = start + WEB_NOTICE_WAIT;
+    let (_, channel) = activity
+      .observe(show, [Some(1), Some(2), Some(1)])
+      .expect("Inbox rise must survive notice suppression");
+    assert_eq!(channel, FallbackChannel::Inbox);
   }
 }

@@ -116,6 +116,7 @@ export const INITIAL_SHARED_STATE: SharedState = {
     shouldAllowHttpTransport: true,
     shouldWarnAboutFiles: true,
     shouldWarmupVisibleSocialViews: true,
+    shouldNotifyXFollowingOnly: true,
     shouldKeepDeletedMessages: true,
     deletedMessagesRetentionDays: DELETED_MESSAGES_RETENTION_DAYS_DEFAULT,
     deletedMessagesMaxMegabytes: DELETED_MESSAGES_MAX_MEGABYTES_DEFAULT,

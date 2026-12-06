@@ -3,6 +3,7 @@ import { getActions, withGlobal } from '../../../global';
 
 import type { ApiNotifyPeerType, ApiPeerNotifySettings } from '../../../api/types';
 
+import { selectSharedSettings } from '../../../global/selectors/sharedState';
 import {
   checkIfNotificationsSupported,
   checkIfOfflinePushFailed,
@@ -30,6 +31,11 @@ type StateProps = {
   hasWebNotifications: boolean;
   hasPushNotifications: boolean;
   notificationSoundVolume: number;
+  shouldHideX?: boolean;
+  shouldHideInstagram?: boolean;
+  shouldDisableXNotifications?: boolean;
+  shouldNotifyXFollowingOnly?: boolean;
+  shouldDisableInstagramNotifications?: boolean;
 };
 
 const SettingsNotifications = ({
@@ -41,10 +47,16 @@ const SettingsNotifications = ({
   hasPushNotifications,
   hasWebNotifications,
   notificationSoundVolume,
+  shouldHideX,
+  shouldHideInstagram,
+  shouldDisableXNotifications,
+  shouldNotifyXFollowingOnly,
+  shouldDisableInstagramNotifications,
 }: OwnProps & StateProps) => {
   const {
     loadNotificationSettings,
     setSettingOption,
+    setSharedSettingOption,
     updateContactSignUpNotification,
     updateNotificationSettings,
     updateWebNotificationSettings,
@@ -137,6 +149,18 @@ const SettingsNotifications = ({
     updateWebNotificationSettings({ notificationSoundVolume: e.target.checked ? 5 : 0 });
   }, [updateWebNotificationSettings]);
 
+  const handleXNotificationsChange = useCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldDisableXNotifications: !isEnabled });
+  }, [setSharedSettingOption]);
+
+  const handleXFollowingOnlyChange = useCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldNotifyXFollowingOnly: isEnabled });
+  }, [setSharedSettingOption]);
+
+  const handleInstagramNotificationsChange = useCallback((isEnabled: boolean) => {
+    setSharedSettingOption({ shouldDisableInstagramNotifications: !isEnabled });
+  }, [setSharedSettingOption]);
+
   const lang = useLang();
 
   useHistoryBack({
@@ -184,6 +208,37 @@ const SettingsNotifications = ({
           />
         )}
       </Island>
+
+      {shouldUseDesktopNotices() && (
+        <>
+          <IslandTitle dir={lang.isRtl ? 'rtl' : undefined}>
+            {lang('RelaySocialNotificationsTitle')}
+          </IslandTitle>
+          <Island>
+            <Checkbox
+              label={lang('RelayNotifyX')}
+              subLabel={lang(shouldHideX ? 'RelayServiceHiddenHint' : 'RelayNotifyXHint')}
+              checked={hasWebNotifications && !shouldHideX && !shouldDisableXNotifications}
+              disabled={!hasWebNotifications || Boolean(shouldHideX)}
+              onCheck={handleXNotificationsChange}
+            />
+            <Checkbox
+              label={lang('RelayNotifyXFollowingOnly')}
+              subLabel={lang('RelayNotifyXFollowingOnlyHint')}
+              checked={shouldNotifyXFollowingOnly !== false}
+              disabled={!hasWebNotifications || Boolean(shouldHideX || shouldDisableXNotifications)}
+              onCheck={handleXFollowingOnlyChange}
+            />
+            <Checkbox
+              label={lang('RelayNotifyInstagram')}
+              subLabel={shouldHideInstagram ? lang('RelayServiceHiddenHint') : undefined}
+              checked={hasWebNotifications && !shouldHideInstagram && !shouldDisableInstagramNotifications}
+              disabled={!hasWebNotifications || Boolean(shouldHideInstagram)}
+              onCheck={handleInstagramNotificationsChange}
+            />
+          </Island>
+        </>
+      )}
 
       <IslandTitle dir={lang.isRtl ? 'rtl' : undefined}>
         {lang('AutodownloadPrivateChats')}
@@ -260,6 +315,14 @@ const SettingsNotifications = ({
 
 export default memo(withGlobal<OwnProps>(
   (global): Complete<StateProps> => {
+    const {
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
+    } = selectSharedSettings(global);
+
     return {
       hasContactJoinedNotifications: Boolean(global.settings.byKey.hasContactJoinedNotifications),
       shouldNotifyAboutPinnedMessages: global.settings.byKey.shouldNotifyAboutPinnedMessages,
@@ -267,6 +330,11 @@ export default memo(withGlobal<OwnProps>(
       hasPushNotifications: global.settings.byKey.hasPushNotifications,
       notificationSoundVolume: global.settings.byKey.notificationSoundVolume,
       notifyDefaults: global.settings.notifyDefaults,
+      shouldHideX,
+      shouldHideInstagram,
+      shouldDisableXNotifications,
+      shouldNotifyXFollowingOnly,
+      shouldDisableInstagramNotifications,
     };
   },
 )(SettingsNotifications));

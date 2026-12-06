@@ -29,8 +29,11 @@
   }
   const now = Date.now();
   const drain = () => (typeof window.__egoistSocialDrainQueue === 'function' ? window.__egoistSocialDrainQueue() : []);
+  const consumeFiltered = () => (
+    typeof window.__egoistSocialConsumeFiltered === 'function' ? Boolean(window.__egoistSocialConsumeFiltered()) : false
+  );
   if (!cache.dirty && cache.last !== null && cache.href === location.href && now - cache.at < 15000) {
-    return { counts: cache.last, items: drain() };
+    return { counts: cache.last, items: drain(), filteredNotices: consumeFiltered() };
   }
   const count = (value) => {
     const match = /^(\d{1,4})\+?$/.exec(value?.trim() ?? '');
@@ -92,5 +95,5 @@
   cache.href = location.href;
   cache.at = now;
   cache.last = result;
-  return { counts: result, items: drain() };
+  return { counts: result, items: drain(), filteredNotices: consumeFiltered() };
 })();

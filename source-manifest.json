@@ -1,5 +1,5 @@
 {
-  "version": "1.13.0",
+  "version": "1.13.1",
   "files": [
     {
       "path": ".editorconfig",
@@ -129,12 +129,12 @@
     {
       "path": "installer/Cargo.lock",
       "bytes": 71139,
-      "sha256": "407132b8ce193b018090b019621d780435ff2305e7b71d55899a8bf84b645adb"
+      "sha256": "107ab42f9d11bc97e38292723dff5838e4640e941b914486f004310da25dee56"
     },
     {
       "path": "installer/Cargo.toml",
       "bytes": 1207,
-      "sha256": "91c525c8eb7e67cc23737421e3def7e9bfd42184fcd3470c359b23b4ee1f5e28"
+      "sha256": "49c312a01feff2a3ff9294a2c3607a2a470645838266beea74a8653c584d75b2"
     },
     {
       "path": "installer/assets/beresta-setup.manifest",
@@ -264,12 +264,12 @@
     {
       "path": "package-lock.json",
       "bytes": 524289,
-      "sha256": "8e1451e2126b52c337685e6fdd7b6850a4cb6abc8b0a0584e1063cdca9707b9d"
+      "sha256": "913a65d509705cafebca6f4a3c61427358f48ec5b7559e1b9ff1c42af0ca6a17"
     },
     {
       "path": "package.json",
       "bytes": 7176,
-      "sha256": "e7c117f0e986e8de811d5dcc996952ef0fdb0fab75ee05b7fb74b617cdde7e90"
+      "sha256": "ca713bdf344d3ca553f1ec62c4d6a95548081cae8fd0b91ee2d19b0cf9870f60"
     },
     {
       "path": "plugins/gitInfo.ts",
@@ -589,7 +589,7 @@
     {
       "path": "public/version.txt",
       "bytes": 7,
-      "sha256": "b4a9545a385e9701482be56a0efee678d467d9c586ec476f2c5986cfaa24e96c"
+      "sha256": "ca0bc79c4cde0ad64e1ec9df2882425197b5ba85704a4ac6bd67f8f99936eb25"
     },
     {
       "path": "public/voicechat_connecting.mp3",
@@ -3963,23 +3963,23 @@
     },
     {
       "path": "src/assets/localization/fallback.strings",
-      "bytes": 226433,
-      "sha256": "51e9419730f63cfa01175e9221d56fbc0b6d938c1c421d6d686b09bc409812c8"
+      "bytes": 226908,
+      "sha256": "17dc0c8fd8a3087a74197db9d4e8ab7dc624a07a30d17167d319e29502f740af"
     },
     {
       "path": "src/assets/localization/initialKeys.ts",
-      "bytes": 3418,
-      "sha256": "897408150e87d6f48439df15fad5ed508947c7ae92e71e0c3b459f5a98716822"
+      "bytes": 3613,
+      "sha256": "2467ed8dfb8563f8194f4cee0180d67e53c17e7b84c48707eb74b4fe154a1dae"
     },
     {
       "path": "src/assets/localization/initialRussian.strings",
-      "bytes": 10276,
-      "sha256": "01743c3406dd73afcc64c04a5d796f9bc108fb80e6d5e79f1ac9af7c6f1cdb33"
+      "bytes": 10994,
+      "sha256": "2ee5a2bb55e0125f744a42926bf4e9ea46c3bb43d0939785fb1ff9e704cce0f7"
     },
     {
       "path": "src/assets/localization/initialStrings.ts",
-      "bytes": 9038,
-      "sha256": "bd45a42b42ce9553fbd0089052b785042c1f00797df445daad57571bca5c7f92"
+      "bytes": 9756,
+      "sha256": "333f767b9ce8b254ca752e3b583e9ce9a3e6fab7c655f8e477aaf83aa1bbfd76"
     },
     {
       "path": "src/assets/lock.png",
@@ -4568,8 +4568,8 @@
     },
     {
       "path": "src/components/App.tsx",
-      "bytes": 74816,
-      "sha256": "4224157885be3422f9238142f05a544229d0cc77167d789ecb40f64301b43881"
+      "bytes": 76436,
+      "sha256": "4bc3098428b19f102d0981ffe705eee0697dc3f56cb821b15e27868e0ddda02c"
     },
     {
       "path": "src/components/auth/Auth.scss",
@@ -7208,8 +7208,8 @@
     },
     {
       "path": "src/components/left/settings/SettingsNotifications.tsx",
-      "bytes": 10328,
-      "sha256": "a7f1c1fb331296db57ea4a5082d04aa2334bb7f66ead3062c8840f183f75255f"
+      "bytes": 13108,
+      "sha256": "f631f93f529d554bde111fccbb4c7af372f29ddf7201c448df73a3f041a808b9"
     },
     {
       "path": "src/components/left/settings/SettingsPasskeys.module.scss",
@@ -7283,8 +7283,8 @@
     },
     {
       "path": "src/components/left/settings/SettingsRelayApp.tsx",
-      "bytes": 6202,
-      "sha256": "3407d8aeee406d1caa2a9427bccb43007399320692fdb62fc90e74234ce6a269"
+      "bytes": 8462,
+      "sha256": "b6ed9cf1547f5ea1f126667b1611c8ca523f3f29c9e431d91b531a27dcda3281"
     },
     {
       "path": "src/components/left/settings/SettingsStickers.tsx",
@@ -13288,8 +13288,8 @@
     },
     {
       "path": "src/global/initialState.ts",
-      "bytes": 10043,
-      "sha256": "3d1152f6f152fe935d679c247db082c24bf2a4a0df3f9bc7db6a3e211fd60f0f"
+      "bytes": 10081,
+      "sha256": "06a902ba8c69aa47912014ab64753577d556c3dd49361a292b8980dcdfb24b04"
     },
     {
       "path": "src/global/intervals.ts",
@@ -13573,8 +13573,8 @@
     },
     {
       "path": "src/global/types/sharedState.ts",
-      "bytes": 1776,
-      "sha256": "404f36a2fb0d9a577827bf0fda7fc645877baf11646945a19dd02005ff1d44a4"
+      "bytes": 2044,
+      "sha256": "9a31b54983f964d25faeb71adcba729e233f89aa1b6053bcd904f3be2300e1db"
     },
     {
       "path": "src/global/types/tabState.ts",
@@ -15213,8 +15213,8 @@
     },
     {
       "path": "src/types/language.d.ts",
-      "bytes": 144409,
-      "sha256": "4511910caab84819c14fe92c7ed44884a3131300b626b3411b758edff5daf735"
+      "bytes": 144681,
+      "sha256": "27afb0a7999afec7af50eb707ac6f73f990ae0e0c58d259834437799874901f6"
     },
     {
       "path": "src/types/messageCopy.ts",
@@ -15843,8 +15843,8 @@
     },
     {
       "path": "src/util/localization/relayOperationsStrings.ts",
-      "bytes": 26210,
-      "sha256": "88cf5e7372e6505188ff899b65077f8f1ac2839428917b1e00c260be26d1b7d0"
+      "bytes": 27384,
+      "sha256": "2dc2e7111123b77bd53a2b5cd7a74443d43db0c830df61affca035fad00451a5"
     },
     {
       "path": "src/util/localization/types.ts",
@@ -16439,12 +16439,12 @@
     {
       "path": "tauri/Cargo.lock",
       "bytes": 174109,
-      "sha256": "052087253801fea318a182862e37e2a26f3e8936e6153e00886e20ef7091fe32"
+      "sha256": "f0e198c1ba4a02b95e3efa829137fce1d1a3d570279b03617950cf0e929bb96d"
     },
     {
       "path": "tauri/Cargo.toml",
       "bytes": 1929,
-      "sha256": "e61516f257311e03fe907e860ceba6ce93f92d45a03842a29fc3a055a8acd1cf"
+      "sha256": "9d7c52caa2d334c2e252bcb091b1d8e76f7cdce96de01341328b9d8fd8d2bb9f"
     },
     {
       "path": "tauri/build.rs",
@@ -17133,8 +17133,8 @@
     },
     {
       "path": "tauri/src/multi_app/mod.rs",
-      "bytes": 113825,
-      "sha256": "ecb24e404bebc7ae85ff019f37f3e5a6b31c5a1a8042d5078b3061ce2750969a"
+      "bytes": 114016,
+      "sha256": "47ad22b04777802a177ba6400f637a649da51aec0eaea9e2677c16c07a88fd7d"
     },
     {
       "path": "tauri/src/multi_app/recovery.rs",
@@ -17163,8 +17163,8 @@
     },
     {
       "path": "tauri/src/notifications/mod.rs",
-      "bytes": 30141,
-      "sha256": "9e75138b4848a55d0e3aefbebc8facfdca8aadb384c3e60db53d68358b3645ac"
+      "bytes": 31878,
+      "sha256": "0a80c50b3718efdc5c74fd2b15283e6315abbcd84bea830f61b35e515be3775f"
     },
     {
       "path": "tauri/src/notifications/native_system.rs",
@@ -17173,28 +17173,28 @@
     },
     {
       "path": "tauri/src/notifications/queue.rs",
-      "bytes": 4402,
-      "sha256": "5c420bee501e4490d1e47aef4f95935a7ed3950da10412bed7e864634455cc29"
+      "bytes": 5322,
+      "sha256": "36845d64e3e651eb6d0f2b95482550d9b29f016d83530a99df5b0a0ea0fefff5"
     },
     {
       "path": "tauri/src/notifications/social_activity.js",
-      "bytes": 4631,
-      "sha256": "ca2558ce6d8cb99922fa2da0dd70c4339c7f88545201322773959bb551bd1c89"
+      "bytes": 4863,
+      "sha256": "d36eadd46d09e08a632d3ceefe7481ec1b092c7fee345be8a7c8d36378c8f249"
     },
     {
       "path": "tauri/src/notifications/social_activity.rs",
-      "bytes": 24679,
-      "sha256": "bc639d01480e98992bfbad4c8ef51c2d9fa1c858647e13534510bdef114b955f"
+      "bytes": 26098,
+      "sha256": "76affd88bd7c0a8d2861c2aacdc1ce1a40283fac881d2717cc4f1340dfe95896"
     },
     {
       "path": "tauri/src/notifications/social_enrich.js",
-      "bytes": 20051,
-      "sha256": "137706e81d4d6ca3f180d03220083387a7cf1198360e2cb671dc34b1d1b05429"
+      "bytes": 28177,
+      "sha256": "5c19a1e3c854af0275faf0f82b71c99a2556c0d8131981527d9fc93d98d92c45"
     },
     {
       "path": "tauri/src/notifications/social_enrich.rs",
-      "bytes": 3609,
-      "sha256": "57ea3d17cd0556ba6d7e5e4069288114cd43c488cff67201b4cd3fb5b3425428"
+      "bytes": 3887,
+      "sha256": "40f189c549294cf29117da3b8a3ca2b4acd6629516da3a5ee60d0d8285907e1b"
     },
     {
       "path": "tauri/src/platform/dpapi.rs",
@@ -18158,7 +18158,7 @@
     }
   ],
   "imports": {
-    "checkedImports": 17718,
+    "checkedImports": 17719,
     "scope": "Resolved local TypeScript/JavaScript imports and essential production entry points"
   },
   "exclusions": "Local environments, account/profile/enrollment stores, build/evidence output, and standalone test/fixture files"

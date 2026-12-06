@@ -20,7 +20,7 @@ use webview2_com::{
     ICoreWebView2PermissionRequestedEventArgs3,
   },
   NotificationReceivedEventHandler, PermissionRequestedEventHandler,
-  SetPermissionStateCompletedHandler,
+  SetPermissionStateCompletedHandler, ExecuteScriptCompletedHandler,
 };
 use windows_core::{HSTRING, Interface, PCWSTR, PWSTR};
 
@@ -34,8 +34,13 @@ mod system;
 mod social_activity;
 mod social_enrich;
 
-pub(crate) fn social_enrichment_script() -> &'static str {
-  social_enrich::SCRIPT
+pub(crate) fn social_enrichment_script(service: Service) -> String {
+  let enabled = is_service_enabled(service);
+  let x_following_only = is_x_following_only();
+  format!(
+    "window.__egoistSocialInitialConfig = {{ enabled: {enabled}, xFollowingOnly: {x_following_only} }};\n{}",
+    social_enrich::SCRIPT
+  )
 }
 
 const MAX_TITLE: usize = 256;
@@ -46,6 +51,7 @@ const AVATAR_WAIT: Duration = Duration::from_millis(600);
 const X_NOTICES: u8 = 1;
 const INSTAGRAM_NOTICES: u8 = 2;
 static SOCIAL_NOTICES: AtomicU8 = AtomicU8::new(0);
+static X_FOLLOWING_ONLY: AtomicBool = AtomicBool::new(true);
 static TELEGRAM_NOTICES: AtomicBool = AtomicBool::new(true);
 static SOUND_VOLUME: AtomicU8 = AtomicU8::new(5);
 static LOCK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -189,32 +195,68 @@ fn notice_smoke_profile() -> Option<PathBuf> {
 }
 
 pub(crate) fn set_notice_settings(
-  app: &AppHandle, telegram_enabled: Option<bool>, x_enabled: bool, instagram_enabled: bool, volume: u8,
+  app: &AppHandle,
+  telegram_enabled: Option<bool>,
+  x_enabled: bool,
+  x_following_only: bool,
+  instagram_enabled: bool,
+  volume: u8,
 ) {
   if let Some(enabled) = telegram_enabled {
     TELEGRAM_NOTICES.store(enabled, Ordering::Release);
   }
   SOUND_VOLUME.store(volume.min(10), Ordering::Relaxed);
-  let enabled = u8::from(x_enabled) * X_NOTICES | u8::from(instagram_enabled) * INSTAGRAM_NOTICES;
+  let x_following_changed = X_FOLLOWING_ONLY.swap(x_following_only, Ordering::AcqRel) != x_following_only;
+  let enabled = (u8::from(x_enabled) * X_NOTICES) | (u8::from(instagram_enabled) * INSTAGRAM_NOTICES);
   let changed = SOCIAL_NOTICES.swap(enabled, Ordering::AcqRel) ^ enabled;
-  for (mask, service, label) in [
-    (X_NOTICES, Service::X, "x_webview"),
-    (INSTAGRAM_NOTICES, Service::Instagram, "instagram_webview"),
+  let removed = CENTER.with_borrow_mut(|center| {
+    center
+      .pending
+      .remove_where(|notice| !is_service_enabled(notice.content.service))
+  });
+  removed.into_iter().for_each(close_notice);
+  for (mask, service, label, filter_changed) in [
+    (X_NOTICES, Service::X, "x_webview", x_following_changed),
+    (INSTAGRAM_NOTICES, Service::Instagram, "instagram_webview", false),
   ] {
-    if changed & mask == 0 {
+    let enabled_changed = changed & mask != 0;
+    if !enabled_changed && !filter_changed {
       continue;
     }
     social_activity::reset(service);
     if let Some(view) = app.get_webview(label) {
       let _ = view.with_webview(move |platform| {
-        let result = unsafe { platform.controller().CoreWebView2() }
-          .and_then(|core| apply_profile_permission(&core, service, is_service_enabled(service)));
-        if let Err(error) = result {
-          log::debug!("[LagomAlerts] Could not set service notification permission: {error}");
+        match unsafe { platform.controller().CoreWebView2() } {
+          Ok(core) => {
+            if enabled_changed
+              && let Err(error) = apply_profile_permission(&core, service, is_service_enabled(service))
+            {
+              log::debug!("[LagomAlerts] Could not set service notification permission: {error}");
+            }
+            apply_enrich_config(&core, service, true);
+          }
+          Err(error) => {
+            log::debug!("[LagomAlerts] Could not access webview for notification settings: {error}");
+          }
         }
       });
     }
   }
+}
+
+pub(super) fn is_x_following_only() -> bool {
+  X_FOLLOWING_ONLY.load(Ordering::Acquire)
+}
+
+pub(super) fn apply_enrich_config(core: &ICoreWebView2, service: Service, reset_cutoff: bool) {
+  let enabled = is_service_enabled(service);
+  let x_following_only = is_x_following_only();
+  let script = format!(
+    "window.__egoistSocialConfigure && window.__egoistSocialConfigure({{ enabled: {enabled}, xFollowingOnly: {x_following_only}, resetCutoff: {reset_cutoff} }});"
+  );
+  let script = HSTRING::from(script);
+  let handler = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+  let _ = unsafe { core.ExecuteScript(PCWSTR(script.as_ptr()), &handler) };
 }
 
 fn is_service_enabled(service: Service) -> bool {
@@ -400,7 +442,7 @@ pub(crate) fn install(view: &Webview, service: Service) -> tauri::Result<()> {
       );
       if permission.is_err() {
         let _ = notifications.remove_NotificationReceived(token);
-      } else if is_service_enabled(service) && let Err(error) = apply_profile_permission(&core, service, true) {
+      } else if let Err(error) = apply_profile_permission(&core, service, is_service_enabled(service)) {
         log::debug!("[LagomAlerts] Could not initialize service notification permission: {error}");
       }
       permission

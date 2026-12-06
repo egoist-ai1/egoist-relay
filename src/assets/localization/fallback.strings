@@ -3662,3 +3662,10 @@
 "RelayStickerStudioManage" = "Управление набором";
 "RelayStickerStudioDeleteSet" = "Удалить набор";
 "RelayStickerStudioRenameSet" = "Переименовать набор";
+"RelaySocialNotificationsTitle" = "X and Instagram";
+"RelayNotifyX" = "X notifications";
+"RelayNotifyXHint" = "Only new events from launch or enabling are shown.";
+"RelayNotifyXFollowingOnly" = "X: only from accounts you follow";
+"RelayNotifyXFollowingOnlyHint" = "New events from followed accounts and direct messages, without recommendations.";
+"RelayNotifyInstagram" = "Instagram notifications";
+"RelayServiceHiddenHint" = "Service is hidden in Beresta settings.";

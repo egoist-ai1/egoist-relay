@@ -6,10 +6,13 @@
   if (location.protocol !== 'https:' || (!isX && !isIg)) return;
   window.__egoistSocialEnrichInstalled = true;
 
-  const MAX_SEEN = 256;
+  const MAX_SEEN = 512;
   const MAX_QUEUE = 24;
   const BOOT_MS = 5000;
   const REFRESH_COOLDOWN_MS = 8000;
+  const CLOCK_SKEW_MS = 2000;
+  const STORAGE_KEY = '__egoistSocialNoticeState_v1';
+  const TWITTER_EPOCH_MS = 1288834974657n;
   const CAPTURED_HEADERS = new Set([
     'authorization',
     'x-csrf-token',
@@ -22,16 +25,58 @@
     'x-asbd-id',
   ]);
 
+  const initialConfig = window.__egoistSocialInitialConfig || {};
+  const config = {
+    enabled: initialConfig.enabled !== false,
+    xFollowingOnly: initialConfig.xFollowingOnly !== false,
+  };
+
+  const sessionStartedAt = Date.now();
   const rich = {
     seenList: [],
     seenSet: new Set(),
     queue: [],
-    bootUntil: Date.now() + BOOT_MS,
+    bootUntil: sessionStartedAt + BOOT_MS,
+    cutoffMs: sessionStartedAt - CLOCK_SKEW_MS,
+    filteredNoticeSignal: false,
+    seeded: { igDm: false, igNews: false },
     viewerId: null,
     xHeaders: {},
     igHeaders: {},
     lastRefresh: { notices: 0, inbox: 0 },
   };
+
+  function loadState() {
+    try {
+      const raw = window.localStorage?.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      if (typeof parsed.cutoffMs === 'number' && Number.isFinite(parsed.cutoffMs) && parsed.cutoffMs > 0) {
+        rich.cutoffMs = Math.max(rich.cutoffMs, parsed.cutoffMs);
+      }
+      if (Array.isArray(parsed.seen)) {
+        for (const id of parsed.seen.slice(-MAX_SEEN)) {
+          if (typeof id === 'string' && id && id.length <= 160 && !rich.seenSet.has(id)) {
+            rich.seenSet.add(id);
+            rich.seenList.push(id);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  function saveState() {
+    try {
+      window.localStorage?.setItem(STORAGE_KEY, JSON.stringify({
+        cutoffMs: rich.cutoffMs,
+        seen: rich.seenList.slice(-MAX_SEEN),
+      }));
+    } catch {}
+  }
+
+  loadState();
+  saveState();
 
   function isAuthSurface() {
     if (document.querySelector('form input[type="password"]')) return true;
@@ -55,14 +100,125 @@
     return true;
   }
 
+  function snowflakeToMs(rawId) {
+    if (rawId === undefined || rawId === null) return undefined;
+    const text = String(rawId).trim();
+    if (!/^\d{17,20}$/.test(text)) return undefined;
+    try {
+      const ms = Number((BigInt(text) >> 22n) + TWITTER_EPOCH_MS);
+      return Number.isFinite(ms) && ms > 1288834974657 ? ms : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function parseEpochMs(raw) {
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) return undefined;
+    if (num >= 1e14 && num < 1e17) return Math.floor(num / 1000);
+    if (num >= 1e11 && num < 1e14) return Math.floor(num);
+    if (num >= 1e9 && num < 1e11) return Math.floor(num * 1000);
+    return undefined;
+  }
+
+  function parseXNoticeTimeMs(notice, tweet, sortIndex) {
+    const noticeTs = parseEpochMs(notice?.timestampMs ?? notice?.timestamp_ms);
+    if (noticeTs !== undefined) return noticeTs;
+    const sortTs = parseEpochMs(sortIndex) ?? snowflakeToMs(sortIndex);
+    if (sortTs !== undefined) return sortTs;
+    const createdAt = tweet?.created_at || tweet?.legacy?.created_at;
+    if (typeof createdAt === 'string' && createdAt) {
+      const parsed = Date.parse(createdAt);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return snowflakeToMs(tweet?.id_str || tweet?.rest_id || tweet?.legacy?.id_str);
+  }
+
+  function parseXDmTimeMs(msg) {
+    return parseEpochMs(msg?.time) ?? snowflakeToMs(msg?.id);
+  }
+
+  function isCursorPaginationUrl(rawUrl) {
+    try {
+      const parsed = new URL(rawUrl, location.href);
+      if (parsed.searchParams.get('cursor') || parsed.searchParams.get('max_id')) return true;
+      const variables = parsed.searchParams.get('variables');
+      if (variables && /"cursor"\s*:\s*"[^"]+"/.test(variables)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function readFollowingFlag(user) {
+    if (!user || typeof user !== 'object') return undefined;
+    if (user.notifications === true || user.legacy?.notifications === true) return true;
+    if (typeof user.following === 'boolean') return user.following;
+    if (typeof user.relationship_perspectives?.following === 'boolean') {
+      return user.relationship_perspectives.following;
+    }
+    if (typeof user.legacy?.following === 'boolean') return user.legacy.following;
+    return undefined;
+  }
+
+  function extractXFollowingState(actor, tweetUser) {
+    const actorFlag = readFollowingFlag(actor);
+    const tweetUserFlag = readFollowingFlag(tweetUser);
+    if (actorFlag === true || tweetUserFlag === true) return true;
+    if (actorFlag === false || tweetUserFlag === false) return false;
+    return undefined;
+  }
+
+  function shouldAllowXNotice(kind, iconId, isFollowed) {
+    if (!config.xFollowingOnly) return true;
+    if (isFollowed === true) return true;
+    if (isFollowed === false) return false;
+    if (/(?:rec|sparkle|megaphone|lightning|heart|retweet|person|star)/i.test(String(iconId || ''))) {
+      return false;
+    }
+    if (kind === 'Уведомление' || kind === 'Нравится' || kind === 'Репост' || kind === 'Подписка') {
+      return false;
+    }
+    return true;
+  }
+
   function recordItem(item, suppress) {
-    if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 160) return;
+    if (!config.enabled || !item || typeof item.id !== 'string' || !item.id || item.id.length > 160) return;
     if (isAuthSurface()) return;
-    if (!markSeen(item.id)) return;
-    if (suppress || Date.now() < rich.bootUntil) return;
+    const altId = typeof item.altId === 'string' && item.altId && item.altId.length <= 160 ? item.altId : undefined;
+    if (rich.seenSet.has(item.id) || (altId && rich.seenSet.has(altId))) return;
+    markSeen(item.id);
+    if (altId) markSeen(altId);
+
+    const eventTimeMs = typeof item.eventTimeMs === 'number' && Number.isFinite(item.eventTimeMs)
+      ? item.eventTimeMs
+      : undefined;
+    if (eventTimeMs !== undefined) {
+      if (eventTimeMs < rich.cutoffMs) {
+        saveState();
+        return;
+      }
+    } else if (isX || suppress || !item.channelSeeded) {
+      saveState();
+      return;
+    }
+
+    if (suppress || Date.now() < rich.bootUntil) {
+      saveState();
+      return;
+    }
+    if (item.filteredByRule) {
+      if (item.channel !== 'inbox') rich.filteredNoticeSignal = true;
+      saveState();
+      return;
+    }
     const title = cleanText(item.title, 256);
     const body = cleanText(item.body, 2048);
-    if (!title && !body) return;
+    if (!title && !body) {
+      saveState();
+      return;
+    }
     if (rich.queue.length >= MAX_QUEUE) rich.queue.shift();
     rich.queue.push({
       id: item.id,
@@ -72,6 +228,7 @@
       avatarUrl: typeof item.avatarUrl === 'string' && item.avatarUrl.startsWith('https://') ? item.avatarUrl : undefined,
       targetUrl: typeof item.targetUrl === 'string' && item.targetUrl.startsWith('https://') ? item.targetUrl : undefined,
     });
+    saveState();
   }
 
   function recordHeaders(rawHeaders) {
@@ -120,7 +277,7 @@
   }
 
   function classifyXNotificationKind(notification, messageText) {
-    const iconId = String(notification?.icon?.id || '').toLowerCase();
+    const iconId = String(notification?.notification_icon || notification?.icon?.id || '').toLowerCase();
     const hint = String(messageText || '').toLowerCase();
     if (iconId.includes('bird') || iconId.includes('bell') || /tweeted|posted|пост/.test(hint)) return 'Новый пост';
     if (/repl|ответ/.test(hint)) return 'Ответ';
@@ -149,6 +306,8 @@
       const actor = (fromId && users[fromId]) || tweetUser;
       const messageText = cleanText(notice?.message?.text, 240);
       const kind = classifyXNotificationKind(notice, messageText);
+      const isFollowed = extractXFollowingState(actor, tweetUser);
+      const filteredByRule = !shouldAllowXNotice(kind, notice?.icon?.id, isFollowed);
       const handle = actor?.screen_name;
       const display = actor?.name ? `${actor.name}${handle ? ` (@${handle})` : ''}` : (handle ? `@${handle}` : 'X');
       const tweetBody = cleanText(tweet?.full_text || tweet?.text, 220);
@@ -157,7 +316,10 @@
       const targetHandle = tweetUser?.screen_name || handle;
       recordItem({
         id: `x:n:${notice.id}`,
+        altId: targetTweetId ? `x:tweet:${targetTweetId}:${kind}` : undefined,
         channel: 'notices',
+        eventTimeMs: parseXNoticeTimeMs(notice, tweet, undefined),
+        filteredByRule,
         title: `${display} · ${kind}`,
         body: bodyParts.join(' '),
         avatarUrl: upgradeXAvatar(actor?.profile_image_url_https),
@@ -185,8 +347,9 @@
         const notification = content;
         const tweet = unwrapTweetResult(notification?.template?.target_objects?.[0]?.tweet_results?.result
           || notification?.tweet_results?.result);
-        const userResult = notification?.template?.from_users?.[0]?.user_results?.result
-          || tweet?.core?.user_results?.result;
+        const actorResult = notification?.template?.from_users?.[0]?.user_results?.result;
+        const tweetUserResult = tweet?.core?.user_results?.result;
+        const userResult = actorResult || tweetUserResult;
         const legacyUser = userResult?.legacy || {};
         const coreUser = userResult?.core || {};
         const handle = coreUser.screen_name || legacyUser.screen_name;
@@ -194,7 +357,10 @@
         const avatar = userResult?.avatar?.image_url || legacyUser.profile_image_url_https;
         const tweetId = tweet?.rest_id || tweet?.legacy?.id_str;
         const msg = cleanText(notification?.rich_message?.text || notification?.message?.text, 240);
+        const iconId = notification?.notification_icon || notification?.icon?.id;
         const kind = classifyXNotificationKind(notification, msg);
+        const isFollowed = extractXFollowingState(actorResult, tweetUserResult);
+        const filteredByRule = !shouldAllowXNotice(kind, iconId, isFollowed);
         const tweetText = cleanText(tweet?.legacy?.full_text, 220);
         const badge = tweetMediaBadge(tweet?.legacy);
         const body = [tweetText || msg, badge].filter(Boolean).join(' ');
@@ -203,7 +369,10 @@
         const title = name ? `${name}${handle ? ` (@${handle})` : ''} · ${kind}` : (handle ? `@${handle} · ${kind}` : `X · ${kind}`);
         recordItem({
           id: `x:g:${noticeId}`,
+          altId: tweetId ? `x:tweet:${tweetId}:${kind}` : undefined,
           channel: 'notices',
+          eventTimeMs: parseXNoticeTimeMs(notification, tweet, entry?.sortIndex),
+          filteredByRule,
           title,
           body,
           avatarUrl: upgradeXAvatar(avatar),
@@ -217,7 +386,10 @@
     const box = data?.inbox_initial_state || data?.user_events || data?.conversation_timeline;
     if (!box || typeof box !== 'object') return;
     if (data?.viewer?.id_str) rich.viewerId = String(data.viewer.id_str);
+    const isConversationHistory = Boolean(data?.conversation_timeline);
+    const dmSuppress = suppress || isConversationHistory;
     const users = box.users || {};
+    const conversations = box.conversations || {};
     for (const entry of (box.entries || [])) {
       const msg = entry?.message;
       const msgData = msg?.message_data;
@@ -225,6 +397,8 @@
       const senderId = String(msgData.sender_id || '');
       if (!senderId || (rich.viewerId && senderId === rich.viewerId)) continue;
       const sender = users[senderId];
+      const conversation = msg.conversation_id ? conversations[msg.conversation_id] : undefined;
+      const filteredByRule = config.xFollowingOnly && conversation?.trusted === false;
       const attachment = msgData.attachment;
       let badge = '';
       if (attachment?.photo) badge = '[Фото]';
@@ -239,11 +413,13 @@
       recordItem({
         id: `x:dm:${msg.id}`,
         channel: 'inbox',
+        eventTimeMs: parseXDmTimeMs(msg),
+        filteredByRule,
         title: `${display} · Личное сообщение`,
         body,
         avatarUrl: upgradeXAvatar(sender?.profile_image_url_https),
         targetUrl: msg.conversation_id ? `https://x.com/messages/${msg.conversation_id}` : 'https://x.com/messages',
-      }, suppress);
+      }, dmSuppress);
     }
   }
 
@@ -278,6 +454,7 @@
     if (data?.viewer?.pk || data?.viewer?.id) rich.viewerId = String(data.viewer.pk || data.viewer.id);
     const threads = data?.inbox?.threads;
     if (!Array.isArray(threads)) return;
+    const wasSeeded = rich.seeded.igDm;
     for (const thread of threads) {
       const item = thread?.last_permanent_item;
       if (!item?.item_id) continue;
@@ -297,6 +474,8 @@
       recordItem({
         id: `ig:dm:${item.item_id}`,
         channel: 'inbox',
+        eventTimeMs: parseEpochMs(item.timestamp),
+        channelSeeded: wasSeeded,
         title: `${senderName} · Instagram Direct`,
         body: describeIgMessage(item),
         avatarUrl: sender?.profile_pic_url,
@@ -305,9 +484,11 @@
           : 'https://www.instagram.com/direct/inbox/',
       }, suppress);
     }
+    rich.seeded.igDm = true;
   }
 
   function parseIgNews(data, suppress) {
+    const wasSeeded = rich.seeded.igNews;
     for (const story of (data?.new_stories || [])) {
       const id = story?.pk || story?.nid || story?.args?.tuuid;
       const text = cleanText(story?.args?.text, 240);
@@ -316,25 +497,30 @@
       recordItem({
         id: `ig:n:${id}`,
         channel: 'notices',
+        eventTimeMs: parseEpochMs(story?.args?.timestamp),
+        channelSeeded: wasSeeded,
         title: actor ? `${actor} · Instagram` : 'Instagram · Уведомление',
         body: text,
         avatarUrl: story?.args?.profile_image,
         targetUrl: 'https://www.instagram.com/notifications/',
       }, suppress);
     }
+    rich.seeded.igNews = true;
   }
 
   function ingestPayload(rawUrl, data, suppress) {
-    if (!data || typeof data !== 'object' || isAuthSurface()) return;
+    if (!config.enabled || !data || typeof data !== 'object' || isAuthSurface()) return;
     const url = String(rawUrl || '');
+    const effectiveSuppress = suppress || isCursorPaginationUrl(url);
     if (isX) {
-      if (/\/i\/api\/2\/notifications\//.test(url)) parseXNotificationsRest(data, suppress);
-      if (/\/i\/api\/graphql\/.*NotificationsTimeline/.test(url)) parseXNotificationsGraphql(data, suppress);
-      if (/\/i\/api\/1\.1\/dm\//.test(url)) parseXDm(data, suppress);
+      if (/\/badge_count\//.test(url)) return;
+      if (/\/i\/api\/2\/notifications\//.test(url)) parseXNotificationsRest(data, effectiveSuppress);
+      if (/\/i\/api\/graphql\/.*NotificationsTimeline/.test(url)) parseXNotificationsGraphql(data, effectiveSuppress);
+      if (/\/i\/api\/1\.1\/dm\//.test(url)) parseXDm(data, effectiveSuppress);
       return;
     }
-    if (/\/api\/v1\/direct_v2\/inbox/.test(url)) parseIgDirect(data, suppress);
-    if (/\/api\/v1\/news\/inbox/.test(url)) parseIgNews(data, suppress);
+    if (/\/api\/v1\/direct_v2\/inbox/.test(url)) parseIgDirect(data, effectiveSuppress);
+    if (/\/api\/v1\/news\/inbox/.test(url)) parseIgNews(data, effectiveSuppress);
   }
 
   const origFetch = window.fetch;
@@ -350,7 +536,9 @@
         if (init?.headers) recordHeaders(init.headers);
       }
       const pending = origFetch.apply(this, arguments);
-      if (isSameOriginUrl(url) && /\/(?:i\/api\/(?:2\/notifications|graphql\/.*NotificationsTimeline|1\.1\/dm)|api\/v1\/(?:direct_v2|news)\/inbox)/.test(url)) {
+      if (config.enabled
+        && isSameOriginUrl(url)
+        && /\/(?:i\/api\/(?:2\/notifications|graphql\/.*NotificationsTimeline|1\.1\/dm)|api\/v1\/(?:direct_v2|news)\/inbox)/.test(url)) {
         const suppress = Date.now() < rich.bootUntil;
         pending.then((response) => {
           const ct = response?.headers?.get('content-type') || '';
@@ -379,7 +567,9 @@
     };
     xhrProto.send = function () {
       const url = this.__egoistUrl || '';
-      if (isSameOriginUrl(url) && /\/(?:i\/api\/(?:2\/notifications|graphql\/.*NotificationsTimeline|1\.1\/dm)|api\/v1\/(?:direct_v2|news)\/inbox)/.test(url)) {
+      if (config.enabled
+        && isSameOriginUrl(url)
+        && /\/(?:i\/api\/(?:2\/notifications|graphql\/.*NotificationsTimeline|1\.1\/dm)|api\/v1\/(?:direct_v2|news)\/inbox)/.test(url)) {
         const suppress = Date.now() < rich.bootUntil;
         this.addEventListener('load', () => {
           try {
@@ -397,8 +587,22 @@
     };
   }
 
+  window.__egoistSocialConfigure = function (next) {
+    if (!next || typeof next !== 'object') return;
+    if (typeof next.enabled === 'boolean') config.enabled = next.enabled;
+    if (typeof next.xFollowingOnly === 'boolean') config.xFollowingOnly = next.xFollowingOnly;
+    if (next.resetCutoff || !config.enabled) {
+      rich.queue.length = 0;
+      rich.filteredNoticeSignal = false;
+      rich.seeded.igDm = false;
+      rich.seeded.igNews = false;
+      rich.cutoffMs = Math.max(rich.cutoffMs, Date.now() - CLOCK_SKEW_MS);
+      saveState();
+    }
+  };
+
   window.__egoistSocialTriggerRefresh = function (noticesRose, inboxRose) {
-    if (isAuthSurface() || typeof origFetch !== 'function') return;
+    if (!config.enabled || isAuthSurface() || typeof origFetch !== 'function') return;
     const now = Date.now();
     if (isX) {
       if (!rich.xHeaders.authorization) return;
@@ -441,5 +645,11 @@
 
   window.__egoistSocialDrainQueue = function () {
     return rich.queue.splice(0, 12);
+  };
+
+  window.__egoistSocialConsumeFiltered = function () {
+    const value = rich.filteredNoticeSignal;
+    rich.filteredNoticeSignal = false;
+    return value;
   };
 })();

@@ -457,11 +457,14 @@ pub(crate) fn relay_media_download_prepare(webview: tauri::Webview, app_handle: 
   downloads::prepare_download(&app_handle, url, file_name, source_url)
 }
 
+fn default_x_following_only() -> bool { true }
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SocialNotificationSettings {
   telegram_enabled: Option<bool>,
   x_enabled: bool,
+  #[serde(default = "default_x_following_only")] x_following_only: bool,
   instagram_enabled: bool,
   volume: u8,
 }
@@ -497,10 +500,10 @@ pub(crate) fn multi_set_content_visible(
       let instagram_enabled = delivers_notifications && settings.instagram_enabled;
       #[cfg(windows)]
       crate::notifications::set_notice_settings(
-        &app, settings.telegram_enabled, x_enabled, instagram_enabled, settings.volume,
+        &app, settings.telegram_enabled, x_enabled, settings.x_following_only, instagram_enabled, settings.volume,
       );
       #[cfg(not(windows))]
-      let _ = (settings.telegram_enabled, settings.volume);
+      let _ = (settings.telegram_enabled, settings.x_following_only, settings.volume);
       let changed = sleep::set_notification_services(&app, x_enabled, instagram_enabled, was_locked != locked);
       #[cfg(windows)]
       for (service, enabled, changed) in [(X_APP, x_enabled, changed.0), (INSTAGRAM_APP, instagram_enabled, changed.1)] {
@@ -1913,9 +1916,11 @@ fn create_social_webview(
 
   let webview_builder = apply_service_network_profile(webview_builder, service);
   #[cfg(windows)]
+  let notification_service = if service == X_APP { crate::notifications::Service::X } else { crate::notifications::Service::Instagram };
+  #[cfg(windows)]
   let webview_builder = webview_builder
     .initialization_script(&create_service_ready_script(&ready_token))
-    .initialization_script(crate::notifications::social_enrichment_script());
+    .initialization_script(crate::notifications::social_enrichment_script(notification_service));
 
   let webview_builder = webview_builder
     .on_new_window(move |url, features| {
@@ -1966,11 +1971,6 @@ fn create_social_webview(
   #[cfg(windows)]
   {
     downloads::install(&webview, service)?;
-    let notification_service = if service == X_APP {
-      crate::notifications::Service::X
-    } else {
-      crate::notifications::Service::Instagram
-    };
     if let Err(error) = crate::notifications::install(&webview, notification_service) {
       log::debug!("[MultiApp] {name} notification listener unavailable: {error}");
     }

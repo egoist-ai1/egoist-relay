@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "1.13.0",
+  "version": "1.13.1",
   "scope": "Pinned dependency source locations and delivered inputs; URLs have not been downloaded or independently availability-probed by this command",
   "npm": [
     {
@@ -8937,7 +8937,7 @@
     },
     {
       "name": "egoist_relay",
-      "version": "1.13.0"
+      "version": "1.13.1"
     },
     {
       "name": "either",

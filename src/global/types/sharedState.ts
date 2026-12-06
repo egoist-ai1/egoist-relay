@@ -40,6 +40,10 @@ export interface SharedSettings {
   // Скрытые в rail сервисы не создаются и не прогреваются; по умолчанию показаны
   shouldHideX?: boolean;
   shouldHideInstagram?: boolean;
+  // Уведомления X и Instagram в Windows; по умолчанию включены с фильтром подписок в X
+  shouldDisableXNotifications?: boolean;
+  shouldNotifyXFollowingOnly?: boolean;
+  shouldDisableInstagramNotifications?: boolean;
   shouldKeepDeletedMessages: boolean;
   deletedMessagesRetentionDays: number;
   deletedMessagesMaxMegabytes: number;

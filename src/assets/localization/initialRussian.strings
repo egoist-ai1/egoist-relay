@@ -83,6 +83,13 @@
 "RelayServicesTitle" = "Сервисы";
 "RelayShowX" = "Показывать X";
 "RelayShowInstagram" = "Показывать Instagram";
+"RelaySocialNotificationsTitle" = "Уведомления X и Instagram";
+"RelayNotifyX" = "Уведомления X";
+"RelayNotifyXHint" = "Показываются только новые события с момента запуска или включения.";
+"RelayNotifyXFollowingOnly" = "X: только от тех, кого читаю";
+"RelayNotifyXFollowingOnlyHint" = "Новые события от ваших подписок и личные сообщения, без рекомендаций и постороннего шума.";
+"RelayNotifyInstagram" = "Уведомления Instagram";
+"RelayServiceHiddenHint" = "Сервис скрыт в настройках «Бересты».";
 "RelayInstagramErrorText" = "Страница Instagram не загрузилась.";
 "RelayNavBack" = "Назад";
 "RelayNavForward" = "Вперёд";

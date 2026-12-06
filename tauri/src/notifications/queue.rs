@@ -60,6 +60,19 @@ impl<T> PendingNotices<T> {
     self.recent.clear();
     std::mem::take(&mut self.entries).into_iter().map(|(_, value)| value)
   }
+
+  pub(super) fn remove_where(&mut self, mut predicate: impl FnMut(&T) -> bool) -> Vec<T> {
+    let mut removed = Vec::new();
+    let entries = std::mem::take(&mut self.entries);
+    for (at, value) in entries {
+      if predicate(&value) {
+        removed.push(value);
+      } else {
+        self.entries.push_back((at, value));
+      }
+    }
+    removed
+  }
 }
 
 #[cfg(test)]
@@ -120,5 +133,17 @@ mod tests {
     assert_eq!(pending.offer(8, now, Some(8)), Offer::Full(8));
     assert_eq!(pending.pop(), Some(0));
     assert_eq!(pending.offer(8, now, Some(8)), Offer::Accepted);
+  }
+
+  #[test]
+  fn remove_where_drops_matching_entries_and_preserves_remaining_order() {
+    let now = Instant::now();
+    let mut pending = PendingNotices::new();
+    assert_eq!(pending.offer("x-1", now, None), Offer::Accepted);
+    assert_eq!(pending.offer("tg-1", now, None), Offer::Accepted);
+    assert_eq!(pending.offer("x-2", now, None), Offer::Accepted);
+    assert_eq!(pending.remove_where(|item| item.starts_with("x-")), vec!["x-1", "x-2"]);
+    assert_eq!(pending.pop(), Some("tg-1"));
+    assert_eq!(pending.pop(), None);
   }
 }

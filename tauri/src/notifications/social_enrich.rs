@@ -24,6 +24,7 @@ pub(super) struct RichNoticeItem {
 pub(super) struct ProbePayload {
   pub(super) counts: [Option<u32>; 2],
   pub(super) items: Vec<RichNoticeItem>,
+  pub(super) filtered_notices: bool,
 }
 
 #[derive(Deserialize)]
@@ -45,14 +46,16 @@ enum RawProbe {
     counts: [Option<u32>; 2],
     #[serde(default)]
     items: Vec<RawItem>,
+    #[serde(default, rename = "filteredNotices")]
+    filtered_notices: bool,
   },
 }
 
 pub(super) fn parse_probe_payload(service: Service, json: &str) -> Option<ProbePayload> {
   let parsed = serde_json::from_str::<RawProbe>(json).ok()?;
   match parsed {
-    RawProbe::Legacy(counts) => Some(ProbePayload { counts, items: Vec::new() }),
-    RawProbe::Enriched { counts, items } => {
+    RawProbe::Legacy(counts) => Some(ProbePayload { counts, items: Vec::new(), filtered_notices: false }),
+    RawProbe::Enriched { counts, items, filtered_notices } => {
       let mut clean = Vec::new();
       for raw in items.into_iter().take(MAX_PROBE_ITEMS) {
         let Some(id) = raw.id.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty() && value.len() <= 160) else {
@@ -79,7 +82,7 @@ pub(super) fn parse_probe_payload(service: Service, json: &str) -> Option<ProbeP
           target_url,
         });
       }
-      Some(ProbePayload { counts, items: clean })
+      Some(ProbePayload { counts, items: clean, filtered_notices })
     }
   }
 }
@@ -93,16 +96,18 @@ mod tests {
     let legacy = parse_probe_payload(Service::X, "[2, 1]").expect("legacy counts");
     assert_eq!(legacy.counts, [Some(2), Some(1)]);
     assert!(legacy.items.is_empty());
+    assert!(!legacy.filtered_notices);
 
     let enriched = parse_probe_payload(
       Service::Instagram,
-      r#"{"counts":[0,2],"items":[
+      r#"{"counts":[0,2],"filteredNotices":true,"items":[
         {"id":"ig:dm:1","channel":"inbox","title":"Алекс (@alex) · Direct","body":"[Фото] Посмотри макет","avatarUrl":"https://instagram.fiev22-1.fna.fbcdn.net/a.jpg","targetUrl":"https://www.instagram.com/direct/t/12345/"},
         {"id":"bad","channel":"notices","title":"Evil","body":"x","targetUrl":"https://evil.example/phish"}
       ]}"#,
     )
     .expect("enriched payload");
     assert_eq!(enriched.counts, [Some(0), Some(2)]);
+    assert!(enriched.filtered_notices);
     assert_eq!(enriched.items.len(), 2);
     assert_eq!(enriched.items[0].channel, RichChannel::Inbox);
     assert_eq!(
