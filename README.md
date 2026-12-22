@@ -23,7 +23,7 @@ npm test
 npm run tauri:build
 ```
 
-Требуются locked зависимости, Node.js 24, Rust/MSVC, Windows SDK и NSIS; Telegram API credentials находятся в локальном `.env`. Runtime включает только ресурсы из `scripts/release-runtime-manifest.json`. Обновление сохраняет пользовательские профили и неизвестные файлы.
+Требуются locked зависимости, Node.js 24.15 или новее в ветке 24.x, Rust/MSVC, Windows SDK и NSIS; Telegram API credentials находятся в локальном `.env`. Runtime включает только ресурсы из `scripts/release-runtime-manifest.json`. Обновление сохраняет пользовательские профили и неизвестные файлы.
 
 Точечное исправление меню, строк форума и окон Mini App: [1.6.1](docs/hotfix-1.6.1/README.md), локальный установщик в `release/1.6.1/`. Предыдущий фронтенд-цикл: [отчёт 1.6.0](docs/frontend-cycle-2026-10-06/RESULT.md), [приёмка](docs/frontend-cycle-2026-10-06/ACCEPTANCE.md), [review board](docs/frontend-cycle-2026-10-06/review-result.html); локальные артефакты: `release/1.6.0/`. Архив медиарелиза: [1.5.0](docs/release-1.5.0/README.md). Публичные исходники размещаются в `egoist-ai1/egoist-relay`. Публикация Windows установщика требует полного corresponding source для поставляемых сторонних бинарных зависимостей; текущий source inventory перечисляет недостающие компоненты. Проверки синтетического интерфейса и локальных сценариев не заменяют приёмку реальных аккаунтов и независимых устройств.
 

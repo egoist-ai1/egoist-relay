@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { RELAY_RESEARCH_FEATURES, RELAY_RESEARCH_MAX_PARALLEL, RELAY_RESEARCH_OPERATIONS } from './research';
 
 function read(path: string) {
-  return readFileSync(path, 'utf8');
+  return readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 }
 
 function quoted(source: string) {

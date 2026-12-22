@@ -1,6 +1,6 @@
 # Сборка Egoist Relay 1.4.6
 
-Целевая платформа проверенного выпуска: Windows x64, Windows 10 1903 или новее. Инструменты: Node.js 24, npm 11, Rust 1.97 MSVC, Windows SDK, NSIS и WebView2. Lockfiles сохранены.
+Проверенный выпуск рассчитан на Windows x64 начиная с Windows 10 1903. Для сборки из текущей ветки используйте Node.js 24.15 или новее в ветке 24.x, npm 11, Rust 1.97 MSVC, Windows SDK, NSIS и WebView2. Минимальную версию Node.js для 24.x задаёт `node-gyp` 13.2. Версии зависимостей зафиксированы в lock-файлах.
 
 1. Выполните npm ci в корне репозитория.
 2. Скопируйте .env.example в .env и задайте собственные TELEGRAM_API_ID и TELEGRAM_API_HASH. Получите их на https://my.telegram.org. Локальная .env исключена из Git. TEST_SESSION в production запрещён.

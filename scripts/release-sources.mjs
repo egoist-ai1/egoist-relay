@@ -72,7 +72,7 @@ try {
     exclusions: 'Local environments, account/profile/enrollment stores, build/evidence output, and standalone test/fixture files' }, null, 2)}\n`);
   entries['dependency-sources.json'] = new TextEncoder().encode(`${JSON.stringify(availability, null, 2)}\n`);
   entries['BUILDING.md'] = new TextEncoder().encode(`# Egoist Relay ${configuration.version} source preparation\n\n`
-    + 'Windows x64 10 version 1903 or newer; Node.js 24, npm 11; Rust 1.97 MSVC; Windows SDK and NSIS.\n\n'
+    + 'Windows x64 10 version 1903 or newer; Node.js 24.15 or later in the 24.x series, npm 11; Rust 1.97 MSVC; Windows SDK and NSIS.\n\n'
     + `The installed application directory is limited to ${installerPath.maxInstallDirectoryChars} UTF-16 units by bundled notice paths and classic Win32 limits. The installer rejects longer paths before dependency/payload installation; it does not change the system long-path policy.\n\n`
     + 'Run npm ci, provide your own TELEGRAM_API_ID and TELEGRAM_API_HASH in a local .env, and place the exact public runtime files described in scripts/release-runtime-manifest.json into runtime/. Run npm run release:preflight, npm run check, and npm run tauri:build. TEST_SESSION and personal profile files must never be included. This version builds one generic installer and inherits the host network configuration; it does not import network profiles or bundle proxy/VPN engines.\n\n'
     + 'Standalone unit tests and fixtures are excluded from this source preparation archive. The full test commands and CI require the original reviewed repository; npm test is not a verification gate for this partial archive. The archive extraction was typechecked with the existing locked dependencies, not independently rebuilt on a clean host.\n\n'
